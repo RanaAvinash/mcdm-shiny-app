@@ -9,20 +9,25 @@ fahp_run(
   alternatives = NULL,
   method = c("buckley", "chang"),
   scale = fahp_scale(),
-  expert_weights = NULL
+  expert_weights = NULL,
+  subcriteria = NULL
 )
 }
 \arguments{
 \item{criteria}{List of expert criteria matrices (complete or upper triangle).}
 
-\item{alternatives}{Optional named list, one element per criterion, each a
-list of expert matrices comparing the alternatives under that criterion.}
+\item{alternatives}{Optional named list, one element per leaf of the
+hierarchy (each sub-criterion, and each criterion that has no
+sub-criteria), each a list of expert matrices comparing the alternatives.}
 
 \item{method}{"buckley" or "chang".}
 
 \item{scale}{Fuzzy scale, see \code{\link[=fahp_scale]{fahp_scale()}}.}
 
 \item{expert_weights}{Optional expert weights.}
+
+\item{subcriteria}{Optional named list, one element per criterion that has
+sub-criteria, each a list of expert matrices comparing them.}
 }
 \description{
 Experts give crisp Saaty judgements; each judgement is mapped to a TFN,

@@ -9,20 +9,25 @@ ahp_run(
   alternatives = NULL,
   aggregation = c("AIJ", "AIP"),
   method = c("eigen", "geometric"),
-  expert_weights = NULL
+  expert_weights = NULL,
+  subcriteria = NULL
 )
 }
 \arguments{
 \item{criteria}{List of expert criteria matrices (complete or upper triangle).}
 
-\item{alternatives}{Optional named list, one element per criterion, each a
-list of expert matrices comparing the alternatives under that criterion.}
+\item{alternatives}{Optional named list, one element per leaf of the
+hierarchy (each sub-criterion, and each criterion that has no
+sub-criteria), each a list of expert matrices comparing the alternatives.}
 
 \item{aggregation}{"AIJ" or "AIP".}
 
 \item{method}{Weighting method passed to \code{\link[=ahp_weights]{ahp_weights()}}.}
 
 \item{expert_weights}{Optional expert weights.}
+
+\item{subcriteria}{Optional named list, one element per criterion that has
+sub-criteria, each a list of expert matrices comparing them.}
 }
 \value{
 A list with criteria weights, per-expert consistency, local

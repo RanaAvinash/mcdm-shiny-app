@@ -130,7 +130,7 @@ fahp_weights <- function(F, method = c("buckley", "chang")) {
 #' @param scale Fuzzy scale, see [fahp_scale()].
 #' @export
 fahp_run <- function(criteria, alternatives = NULL, method = c("buckley", "chang"),
-                     scale = fahp_scale(), expert_weights = NULL) {
+                     scale = fahp_scale(), expert_weights = NULL, subcriteria = NULL) {
   method <- match.arg(method)
   crit <- lapply(criteria, ahp_complete)
   errs <- unlist(Map(function(m, k) ahp_validate(m, label = paste("Criteria matrix,", k)),
@@ -148,30 +148,23 @@ fahp_run <- function(criteria, alternatives = NULL, method = c("buckley", "chang
                                       stringsAsFactors = FALSE),
               zero_weights = w$item[w$weight < 1e-9])
 
-  if (!is.null(alternatives) && length(alternatives)) {
-    local <- list(); cons_alt <- list()
-    for (cn in names(cw)) {
-      ms <- lapply(alternatives[[cn]], ahp_complete)
-      e2 <- unlist(lapply(seq_along(ms), function(k) ahp_validate(ms[[k]],
-                     label = sprintf("Alternatives under %s, expert %s", cn, k))))
-      if (length(e2)) stop(paste(e2, collapse = "\n"), call. = FALSE)
-      Fa <- fahp_aggregate(lapply(ms, fahp_fuzzify, scale = scale), expert_weights)
-      wa <- fahp_weights(Fa, method)
-      local[[cn]] <- stats::setNames(wa$weight, wa$item)
-      ca <- ahp_weights(Fa$m, "eigen")
-      cons_alt[[cn]] <- data.frame(criterion = cn, lambda_max = ca$lambda_max, CI = ca$CI, CR = ca$CR)
-    }
-    L <- do.call(cbind, local)
-    colnames(L) <- names(cw)
-    global <- as.vector(L %*% cw)
-    names(global) <- rownames(L)
-    res$alt_local <- L
-    res$alt_consistency <- do.call(rbind, cons_alt)
-    res$global <- global
-    res$ranking <- data.frame(alternative = names(global), score = global,
-                              rank = rank(-global, ties.method = "min"),
-                              stringsAsFactors = FALSE, row.names = NULL)
-    res$ranking <- res$ranking[order(res$ranking$rank), ]
+  level <- function(mats, label) {
+    ms <- lapply(mats, ahp_complete)
+    e2 <- unlist(lapply(seq_along(ms), function(k) ahp_validate(ms[[k]],
+                   label = sprintf("%s, expert %s", label, names(ms)[k] %||% k))))
+    if (length(e2)) stop(paste(e2, collapse = "\n"), call. = FALSE)
+    Fa <- fahp_aggregate(lapply(ms, fahp_fuzzify, scale = scale), expert_weights)
+    wa <- fahp_weights(Fa, method)
+    ca <- ahp_weights(Fa$m, "eigen")
+    list(weights = stats::setNames(wa$weight, wa$item), matrix = Fa,
+         lambda_max = ca$lambda_max, CI = ca$CI, CR = ca$CR)
+  }
+  res <- hierarchy_run(res, cw, subcriteria, alternatives, level)
+  if (!is.null(res$sub_matrices)) {
+    zero <- unlist(lapply(res$sub_matrices, function(F) {
+      w <- fahp_weights(F, method); w$item[w$weight < 1e-9]
+    }))
+    res$zero_weights <- c(res$zero_weights, unname(zero))
   }
   res
 }

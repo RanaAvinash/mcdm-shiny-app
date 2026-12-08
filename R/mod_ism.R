@@ -42,8 +42,16 @@ mod_ism_ui <- function(id) {
         h6(class = "mt-3", "Iterations"), DT::DTOutput(ns("iterations"), fill = FALSE)),
       bslib::nav_panel("Conical matrix", DT::DTOutput(ns("conical"), fill = FALSE)),
       bslib::nav_panel("Digraph",
-        checkboxInput(ns("show_names"), "Show factor names in the boxes", TRUE),
-        plotOutput(ns("digraph"), height = "640px", fill = FALSE), plot_download_ui(ns, "digraph")),
+        div(class = "d-flex gap-4",
+            radioButtons(ns("view"), NULL, c("Interactive" = "interactive", "Static (for papers)" = "static"), inline = TRUE),
+            checkboxInput(ns("show_names"), "Show factor names in the boxes", TRUE)),
+        conditionalPanel(sprintf("input['%s'] == 'interactive'", ns("view")),
+          p(class = "small text-muted", "Hover over a factor or a link number for details. Scroll to zoom, drag to pan."),
+          plotly::plotlyOutput(ns("digraph_i"), height = "640px", fill = FALSE)),
+        conditionalPanel(sprintf("input['%s'] == 'static'", ns("view")),
+          plotOutput(ns("digraph"), height = "640px", fill = FALSE)),
+        p(class = "small text-muted mt-2 mb-0", "Downloads use the static, publication-ready version."),
+        plot_download_ui(ns, "digraph")),
       bslib::nav_panel("Method",
         help_card(
           p("The SSIM is converted to an initial reachability matrix (V: 1/0, A: 0/1, X: 1/1, O: 0/0, diagonal 1).
@@ -205,6 +213,10 @@ mod_ism_server <- function(id, rv) {
       plot_digraph(r$levels, r$edges, if (isTRUE(input$show_names)) r$names, title = "ISM-based model")
     })
     output$digraph <- renderPlot(digraph(), res = 96)
+    output$digraph_i <- plotly::renderPlotly({
+      r <- res(); req(r)
+      plotly_digraph(r$levels, r$edges, if (isTRUE(input$show_names)) r$names, r$power, title = "ISM-based model")
+    })
     plot_download_server(output, "digraph", digraph, "ism_digraph", 10, 8)
     output$xlsx <- downloadHandler(
       filename = function() "ism_results.xlsx",

@@ -48,12 +48,16 @@ print(tbl(data.frame(criterion = names(r$criteria_weights), name = unname(r$name
 cat(sprintf("\n\nAggregated matrix: λmax = %.4f, CI = %.4f, RI = %.2f, CR = %.4f (%s).\n\n",
             r$criteria$lambda_max, r$criteria$CI, r$criteria$RI, r$criteria$CR,
             if (r$criteria$CR <= 0.1) "acceptable" else "above 0.10"))
-cat("## Consistency per expert\n\n"); print(tbl(r$per_expert))
+if (!is.null(r$subcriteria)) {
+  cat("\n\n## Sub-criteria weights\n\nGlobal weight = criterion weight x local weight.\n\n")
+  print(tbl(r$subcriteria)); cat("\n\n"); print(tbl(r$sub_consistency))
+}
+cat("\n\n## Consistency per expert\n\n"); print(tbl(r$per_expert))
 cat("\n\n## Aggregated criteria matrix\n\n"); print(mtx(r$criteria_matrix))
 cat("\n\n"); print(plot_weights(r$criteria_weights, "Criteria weights"))
 if (!is.null(r$ranking)) {
   cat("\n\n## Ranking of alternatives\n\n"); print(tbl(r$ranking))
-  cat("\n\n## Local weights of alternatives\n\n"); print(mtx(r$alt_local))
+  cat("\n\n## Local weights of alternatives\n\n"); print(mtx(if (!is.null(r$alt_local_leaf)) r$alt_local_leaf else r$alt_local))
   cat("\n\n"); print(plot_weights(r$global, "Global scores of alternatives"))
 }
 ```
@@ -65,6 +69,7 @@ cat(sprintf("Weighting method: %s. Consistency of the aggregated middle-value ma
             if (r$method == "buckley") "Buckley's geometric mean" else "Chang's extent analysis", r$consistency$CR))
 cat("## Fuzzy and crisp weights\n\n"); print(tbl(r$criteria))
 cat("\n\n## Fuzzy AHP compared with crisp AHP\n\n"); print(tbl(r$comparison))
+if (!is.null(r$subcriteria)) { cat("\n\n## Sub-criteria weights\n\n"); print(tbl(r$subcriteria)) }
 if (length(r$zero_weights)) cat(sprintf("\n\nNote: %s received zero weight under Chang's method.\n\n", paste(r$zero_weights, collapse = ", ")))
 if (!is.null(r$ranking)) { cat("\n\n## Ranking of alternatives\n\n"); print(tbl(r$ranking)) }
 ```

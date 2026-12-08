@@ -68,6 +68,51 @@ plot_sensitivity <- function(sens, criterion, original_weight = NULL) {
     theme_mcdm()
 }
 
+#' Node positions for a level-based digraph
+#'
+#' Level 1 is at the top. Within each level, nodes are ordered by the mean
+#' position of their neighbours in the adjacent levels (a few barycentre
+#' sweeps), which reduces edge crossings.
+#'
+#' @param levels Named integer vector of levels (1 = top).
+#' @param edges Data frame with columns from and to.
+#' @return Data frame: id, level, x, y.
+#' @export
+digraph_layout <- function(levels, edges) {
+  ids <- names(levels)
+  pos <- data.frame(id = ids, level = as.integer(levels), stringsAsFactors = FALSE)
+  pos$x <- 0
+  place <- function(pos) {
+    for (l in unique(pos$level)) {
+      k <- which(pos$level == l)
+      k <- k[order(pos$order[k])]
+      pos$x[k] <- seq_along(k) - (length(k) + 1) / 2
+    }
+    pos
+  }
+  pos$order <- seq_along(ids)
+  pos <- place(pos)
+  if (!is.null(edges) && nrow(edges)) {
+    nb <- lapply(ids, function(i) unique(c(edges$to[edges$from == i], edges$from[edges$to == i])))
+    names(nb) <- ids
+    for (it in 1:6) {
+      for (l in sort(unique(pos$level))) {
+        k <- which(pos$level == l)
+        bc <- vapply(k, function(i) {
+          n <- nb[[ids[i]]]
+          n <- n[pos$level[match(n, ids)] != l]
+          if (length(n)) mean(pos$x[match(n, ids)]) else pos$x[i]
+        }, numeric(1))
+        pos$order[k] <- rank(bc + seq_along(k) * 1e-6)
+        pos <- place(pos)
+      }
+    }
+  }
+  pos$x <- pos$x * 1.6
+  pos$y <- -pos$level * 1.7
+  pos[, c("id", "level", "x", "y")]
+}
+
 #' Level-based digraph for ISM and TISM
 #'
 #' @param levels Named integer vector of levels (1 = top).
@@ -79,14 +124,7 @@ plot_sensitivity <- function(sens, criterion, original_weight = NULL) {
 plot_digraph <- function(levels, edges, labels = NULL, numbered = FALSE, title = "ISM digraph") {
   ids <- names(levels)
   nl <- max(levels)
-  pos <- data.frame(id = ids, level = as.integer(levels), stringsAsFactors = FALSE)
-  pos$x <- 0
-  for (l in unique(pos$level)) {
-    k <- which(pos$level == l)
-    pos$x[k] <- seq_along(k) - (length(k) + 1) / 2
-  }
-  pos$x <- pos$x * 1.6
-  pos$y <- -pos$level * 1.7
+  pos <- digraph_layout(levels, edges)
   pos$label <- if (!is.null(labels)) {
     nm <- labels[ids]; nm[is.na(nm)] <- ""
     ifelse(nzchar(nm), paste0(ids, "\n", strwrap_vec(nm, 18)), ids)

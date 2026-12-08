@@ -29,7 +29,7 @@ example_fdelphi <- function() {
        ratings = as.data.frame(ratings))
 }
 
-#' Example AHP study (4 criteria, 3 alternatives, 3 experts)
+#' Example AHP study (4 criteria, 2 sub-criteria, 3 alternatives, 3 experts)
 #' @export
 example_ahp <- function() {
   criteria <- data.frame(id = paste0("C", 1:4), name = c("Cost", "Quality", "Delivery", "Flexibility"),
@@ -44,19 +44,23 @@ example_ahp <- function() {
     diag(m) <- "1"
     m
   }
-  cid <- criteria$id; aid <- alternatives$id
+  subcriteria <- data.frame(id = c("C2.1", "C2.2"), name = c("Product quality", "Service quality"),
+                            parent = "C2", stringsAsFactors = FALSE)
+  cid <- criteria$id; aid <- alternatives$id; sid <- subcriteria$id
   crit <- list(
     E1 = up(c("3", "5", "7", "3", "5", "3"), cid),
     E2 = up(c("2", "4", "6", "3", "4", "2"), cid),
     E3 = up(c("1/2", "3", "5", "5", "7", "3"), cid))
   alt <- list(
     C1 = list(E1 = up(c("3", "5", "2"), aid), E2 = up(c("2", "4", "3"), aid), E3 = up(c("3", "6", "2"), aid)),
-    C2 = list(E1 = up(c("1/3", "1/2", "2"), aid), E2 = up(c("1/4", "1/2", "3"), aid), E3 = up(c("1/3", "1", "3"), aid)),
+    C2.1 = list(E1 = up(c("1/3", "1/2", "2"), aid), E2 = up(c("1/4", "1/2", "3"), aid), E3 = up(c("1/3", "1", "3"), aid)),
+    C2.2 = list(E1 = up(c("1/2", "2", "3"), aid), E2 = up(c("1", "2", "2"), aid), E3 = up(c("1/2", "1", "3"), aid)),
     C3 = list(E1 = up(c("2", "1/2", "1/3"), aid), E2 = up(c("1", "1/3", "1/4"), aid), E3 = up(c("2", "1/2", "1/4"), aid)),
     C4 = list(E1 = up(c("1/2", "1/3", "1/2"), aid), E2 = up(c("1", "1/2", "1/2"), aid), E3 = up(c("1/2", "1/4", "1/3"), aid)))
-  list(criteria = criteria, alternatives = alternatives,
+  sub <- list(C2 = list(E1 = up("3", sid), E2 = up("2", sid), E3 = up("4", sid)))
+  list(criteria = criteria, subcriteria = subcriteria, alternatives = alternatives,
        experts = data.frame(id = c("E1", "E2", "E3"), name = paste("Expert", 1:3), stringsAsFactors = FALSE),
-       crit_mats = crit, alt_mats = alt)
+       crit_mats = crit, sub_mats = sub, alt_mats = alt)
 }
 
 #' Example ISM / TISM study (8 factors, 1 expert panel SSIM)
