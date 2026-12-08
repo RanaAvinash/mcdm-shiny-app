@@ -27,29 +27,34 @@ micmac_run <- function(frm, tie = c("low", "high")) {
 
 #' Blank interpretation table for TISM
 #'
-#' One row per link in the initial reachability matrix (direct links) and
-#' one per transitive link of the final reachability matrix.
+#' Links drawn in the ISM digraph come first (type "Digraph", kept by
+#' default and to be interpreted). Every other link of the final
+#' reachability matrix (type "Transitive", including direct links that the
+#' digraph leaves out as redundant) follows, not kept by default; the user
+#' keeps the ones that are significant transitive links.
 #'
 #' @param ism Output of [ism_run()].
 #' @return Data frame: from, to, link_type, keep, interpretation.
 #' @export
 tism_links <- function(ism) {
   ids <- rownames(ism$frm)
-  n <- length(ids)
+  e <- ism$edges
+  dig <- if (nrow(e)) rbind(e[, c("from", "to")],
+                           stats::setNames(e[e$type == "mutual", c("to", "from")], c("from", "to")))
+         else data.frame(from = character(), to = character())
+  dig_key <- paste(dig$from, dig$to)
   rows <- list()
-  for (i in seq_len(n)) for (j in seq_len(n)) {
-    if (i == j) next
-    if (ism$irm[i, j] > 0) {
-      rows[[length(rows) + 1]] <- data.frame(from = ids[i], to = ids[j], link_type = "Direct",
-                                             keep = TRUE, interpretation = "", stringsAsFactors = FALSE)
-    } else if (ism$transitive[i, j]) {
-      rows[[length(rows) + 1]] <- data.frame(from = ids[i], to = ids[j], link_type = "Transitive",
-                                             keep = FALSE, interpretation = "", stringsAsFactors = FALSE)
-    }
+  for (i in seq_along(ids)) for (j in seq_along(ids)) {
+    if (i == j || ism$frm[i, j] == 0) next
+    in_dig <- paste(ids[i], ids[j]) %in% dig_key
+    rows[[length(rows) + 1]] <- data.frame(from = ids[i], to = ids[j],
+                                           link_type = if (in_dig) "Digraph" else "Transitive",
+                                           keep = in_dig, interpretation = "", stringsAsFactors = FALSE)
   }
   if (!length(rows)) return(data.frame(from = character(), to = character(), link_type = character(),
                                        keep = logical(), interpretation = character()))
-  do.call(rbind, rows)
+  out <- do.call(rbind, rows)
+  out[order(out$link_type != "Digraph"), , drop = FALSE]
 }
 
 #' Merge user interpretations into the TISM link table

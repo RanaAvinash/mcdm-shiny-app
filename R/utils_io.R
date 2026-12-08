@@ -66,6 +66,9 @@ read_id_sheet <- function(path, sheet) {
 # Fuzzy Delphi -------------------------------------------------------------------
 
 #' Write a Fuzzy Delphi input template
+#' @param path Output .xlsx path.
+#' @param factors,experts Data frames with columns id and name.
+#' @param scale Linguistic scale.
 #' @export
 write_template_fdelphi <- function(path, factors, experts, scale = fdelphi_scale("5")) {
   wb <- openxlsx::createWorkbook()
@@ -90,6 +93,7 @@ write_template_fdelphi <- function(path, factors, experts, scale = fdelphi_scale
 
 #' Read a filled Fuzzy Delphi template
 #' @return list(factors, ratings, scale)
+#' @param path Path to the .xlsx file.
 #' @export
 read_fdelphi <- function(path) {
   sh <- readxl::excel_sheets(path)
@@ -117,6 +121,9 @@ read_fdelphi <- function(path) {
 #'
 #' One sheet per expert for the criteria ("E1_criteria") and, if
 #' alternatives are given, one sheet per expert and criterion ("E1_C1").
+#' @param path Output .xlsx path.
+#' @param criteria,experts Data frames with columns id and name.
+#' @param alternatives Optional data frame with columns id and name.
 #' @export
 write_template_ahp <- function(path, criteria, experts, alternatives = NULL) {
   wb <- openxlsx::createWorkbook()
@@ -142,6 +149,7 @@ write_template_ahp <- function(path, criteria, experts, alternatives = NULL) {
 
 #' Read a filled AHP / Fuzzy AHP template
 #' @return list(criteria, alternatives, experts, crit_mats, alt_mats)
+#' @param path Path to the .xlsx file.
 #' @export
 read_ahp <- function(path) {
   sh <- readxl::excel_sheets(path)
@@ -171,6 +179,8 @@ read_ahp <- function(path) {
 # ISM / TISM ---------------------------------------------------------------------
 
 #' Write an ISM / TISM SSIM template (one SSIM sheet per expert)
+#' @param path Output .xlsx path.
+#' @param factors,experts Data frames with columns id and name.
 #' @export
 write_template_ism <- function(path, factors, experts) {
   wb <- openxlsx::createWorkbook()
@@ -189,6 +199,7 @@ write_template_ism <- function(path, factors, experts) {
 
 #' Read a filled ISM / TISM template
 #' @return list(factors, ssims)
+#' @param path Path to the .xlsx file.
 #' @export
 read_ism <- function(path) {
   sh <- readxl::excel_sheets(path)
@@ -201,6 +212,8 @@ read_ism <- function(path) {
 }
 
 #' Write the TISM interpretation template for a computed ISM
+#' @param path Output .xlsx path.
+#' @param links Output of [tism_links()].
 #' @export
 write_template_tism <- function(path, links) {
   wb <- openxlsx::createWorkbook()
@@ -217,6 +230,7 @@ write_template_tism <- function(path, links) {
 }
 
 #' Read a filled TISM interpretation sheet
+#' @param path Path to the .xlsx file.
 #' @export
 read_tism <- function(path) {
   d <- as.data.frame(readxl::read_excel(path, sheet = "interpretation", col_types = "text"))

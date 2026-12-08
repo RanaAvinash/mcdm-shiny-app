@@ -3,6 +3,7 @@
 #' Saaty's random consistency index
 #'
 #' Values for n = 1 to 15 (Saaty, 1980).
+#' @param n Matrix size.
 #' @export
 ahp_ri <- function(n) {
   ri <- c(0, 0, 0.58, 0.90, 1.12, 1.24, 1.32, 1.41, 1.45, 1.49,
@@ -152,6 +153,9 @@ ahp_aggregate <- function(mats, expert_weights = NULL) {
 #' Aggregation of individual priorities (AIP)
 #'
 #' @return Normalised weighted geometric mean of each expert's weights.
+#' @param mats List of complete reciprocal matrices.
+#' @param method Weighting method, see [ahp_weights()].
+#' @param expert_weights Optional expert weights.
 #' @export
 ahp_aip <- function(mats, method = "eigen", expert_weights = NULL) {
   W <- vapply(mats, function(m) ahp_weights(m, method)$weights, numeric(nrow(mats[[1]])))
@@ -168,6 +172,8 @@ ahp_aip <- function(mats, method = "eigen", expert_weights = NULL) {
 #' scale value closest to w_i / w_j.
 #'
 #' @return A one-row data frame (row, col, current, suggested, deviation).
+#' @param A Complete reciprocal matrix.
+#' @param weights Priority weights of `A`.
 #' @export
 ahp_inconsistency_hint <- function(A, weights) {
   n <- nrow(A)
@@ -261,6 +267,7 @@ ahp_run <- function(criteria, alternatives = NULL, aggregation = c("AIJ", "AIP")
 #' @param cw Named criteria weights.
 #' @param local Alternatives x criteria matrix of local weights.
 #' @return Long data frame: criterion, weight, alternative, score.
+#' @param steps Weights to test for each criterion.
 #' @export
 ahp_sensitivity <- function(cw, local, steps = seq(0, 1, by = 0.05)) {
   out <- list()

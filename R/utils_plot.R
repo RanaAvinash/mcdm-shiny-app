@@ -13,6 +13,8 @@ col_reject <- "#b0b7c3"
 col_main   <- "#264653"
 
 #' Fuzzy Delphi score chart with threshold line
+#' @param result Output of [fdelphi_run()].
+#' @param labels Optional named vector of factor names.
 #' @export
 plot_fdelphi <- function(result, labels = NULL) {
   tb <- result$table
@@ -31,6 +33,9 @@ plot_fdelphi <- function(result, labels = NULL) {
 }
 
 #' Bar chart of weights
+#' @param weights Named numeric vector.
+#' @param title Plot title.
+#' @param lower,upper Optional lower and upper bounds for error bars.
 #' @export
 plot_weights <- function(weights, title = "Priority weights", lower = NULL, upper = NULL) {
   df <- data.frame(item = names(weights), w = as.numeric(weights), stringsAsFactors = FALSE)
@@ -49,6 +54,9 @@ plot_weights <- function(weights, title = "Priority weights", lower = NULL, uppe
 }
 
 #' Sensitivity lines: alternative scores as one criterion weight varies
+#' @param sens Output of [ahp_sensitivity()].
+#' @param criterion Criterion to show.
+#' @param original_weight Optional weight to mark with a dashed line.
 #' @export
 plot_sensitivity <- function(sens, criterion, original_weight = NULL) {
   df <- sens[sens$criterion == criterion, ]
@@ -66,6 +74,7 @@ plot_sensitivity <- function(sens, criterion, original_weight = NULL) {
 #' @param edges Data frame with from, to, type and optionally no.
 #' @param labels Optional named character vector of factor names.
 #' @param numbered If TRUE, edges carry their number (for TISM).
+#' @param title Plot title.
 #' @export
 plot_digraph <- function(levels, edges, labels = NULL, numbered = FALSE, title = "ISM digraph") {
   ids <- names(levels)
@@ -135,6 +144,8 @@ strwrap_vec <- function(x, width) {
 }
 
 #' MICMAC driving vs dependence plot
+#' @param mm Output of [micmac_run()].
+#' @param labels Optional named vector of factor names.
 #' @export
 plot_micmac <- function(mm, labels = NULL) {
   n <- nrow(mm)

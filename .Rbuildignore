@@ -3,3 +3,4 @@
 ^\.github$
 ^README\.md$
 ^LICENSE\.md$
+^app\.R$

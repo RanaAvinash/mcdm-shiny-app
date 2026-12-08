@@ -72,6 +72,8 @@ fdelphi_index <- function(ratings, scale) {
 #' Validate Fuzzy Delphi ratings
 #'
 #' @return A character vector of problems (empty when the input is valid).
+#' @param ratings Data frame: one row per expert, one column per factor.
+#' @param scale Linguistic scale, see [fdelphi_scale()].
 #' @export
 fdelphi_validate <- function(ratings, scale) {
   errs <- validate_scale(scale)

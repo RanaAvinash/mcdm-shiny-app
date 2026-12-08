@@ -1,0 +1,5 @@
+.navbar-brand { font-weight: 700; letter-spacing: .02em; }
+.handsontable td.htDimmed { background: #f1f3f5; color: #9aa0a6; }
+.card-header { font-weight: 600; }
+.sidebar h5 { font-size: 1rem; font-weight: 600; margin-top: .25rem; }
+.shiny-notification { width: 380px; }

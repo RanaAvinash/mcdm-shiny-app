@@ -5,6 +5,8 @@
 #' Only the upper triangle is read. Allowed symbols are V (i leads to j),
 #' A (j leads to i), X (both ways) and O (no relation), in any case.
 #' @return Character vector of problems (empty if valid).
+#' @param ssim Square matrix of V, A, X, O (upper triangle used).
+#' @param label Name used in messages.
 #' @export
 ssim_validate <- function(ssim, label = "SSIM") {
   s <- as.matrix(ssim)
@@ -27,6 +29,7 @@ ssim_validate <- function(ssim, label = "SSIM") {
 #'
 #' V: (i, j) = 1, (j, i) = 0. A: (i, j) = 0, (j, i) = 1.
 #' X: both 1. O: both 0. Diagonal = 1.
+#' @param ssim Square matrix of V, A, X, O (upper triangle used).
 #' @export
 ssim_to_irm <- function(ssim) {
   s <- as.matrix(ssim)
@@ -162,7 +165,6 @@ ism_digraph_edges <- function(irm, frm) {
 #'
 #' @param ssim An SSIM, or a list of SSIMs (one per expert).
 #' @param threshold Share of experts needed to keep a link (group input only).
-#' @param names Optional factor names (named by factor id).
 #' @return A list with irm, frm, transitive, levels, iterations,
 #'   power (driving and dependence), conical matrix and digraph edges.
 #' @export
@@ -183,6 +185,8 @@ ism_run <- function(ssim, threshold = 0.5) {
 }
 
 #' Format a reachability matrix for display, marking transitive links as 1*
+#' @param frm Final reachability matrix.
+#' @param transitive Logical matrix of transitive entries.
 #' @export
 frm_display <- function(frm, transitive) {
   out <- matrix(as.character(frm), nrow(frm), dimnames = dimnames(frm))
@@ -192,6 +196,7 @@ frm_display <- function(frm, transitive) {
 
 #' Check ISM results for internal consistency
 #' @return Character vector of failed checks (empty if all pass).
+#' @param res Output of [ism_run()].
 #' @export
 ism_check <- function(res) {
   errs <- character()

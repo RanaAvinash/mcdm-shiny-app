@@ -77,7 +77,7 @@ test_that("MICMAC classifies the worked example", {
 test_that("TISM keeps interpretations and significant transitive links", {
   res <- ism_run(ssim4)
   links <- tism_links(res)
-  expect_equal(sum(links$link_type == "Direct"), 3)
+  expect_equal(sum(links$link_type == "Digraph"), 3)
   expect_equal(sum(links$link_type == "Transitive"), 2)
   interp <- data.frame(from = c("F1", "F2", "F4", "F1"), to = c("F2", "F3", "F2", "F3"),
                        keep = c("Y", "Y", "Y", "Y"),

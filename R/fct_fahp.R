@@ -44,6 +44,8 @@ fahp_fuzzify <- function(A, scale = fahp_scale()) {
 }
 
 #' Aggregate fuzzy matrices from several experts by fuzzy geometric mean
+#' @param fmats List of fuzzy matrices, each list(l, m, u).
+#' @param expert_weights Optional expert weights.
 #' @export
 fahp_aggregate <- function(fmats, expert_weights = NULL) {
   if (length(fmats) == 1) return(fmats[[1]])
@@ -108,6 +110,8 @@ fahp_chang <- function(F) {
 }
 
 #' Fuzzy weights with the chosen method
+#' @param F Fuzzy matrix, list(l, m, u).
+#' @param method "buckley" or "chang".
 #' @export
 fahp_weights <- function(F, method = c("buckley", "chang")) {
   method <- match.arg(method)
