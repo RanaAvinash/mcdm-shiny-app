@@ -1,0 +1,3 @@
+# Hand-maintained: every function without a leading dot is exported.
+exportPattern("^[^\\.%]")
+import(shiny)
