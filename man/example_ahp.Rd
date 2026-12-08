@@ -2,10 +2,10 @@
 % Please edit documentation in R/data_examples.R
 \name{example_ahp}
 \alias{example_ahp}
-\title{Example AHP study (4 criteria, 3 alternatives, 3 experts)}
+\title{Example AHP study (4 criteria, 2 sub-criteria, 3 alternatives, 3 experts)}
 \usage{
 example_ahp()
 }
 \description{
-Example AHP study (4 criteria, 3 alternatives, 3 experts)
+Example AHP study (4 criteria, 2 sub-criteria, 3 alternatives, 3 experts)
 }

@@ -25,6 +25,18 @@ hot_idname <- function(df, height = NULL) {
     rhandsontable::hot_context_menu(allowColEdit = FALSE)
 }
 
+#' Editable sub-criteria table (id, name, parent criterion)
+#' @keywords internal
+hot_subcriteria <- function(df, parents) {
+  df <- as.data.frame(df, stringsAsFactors = FALSE)
+  if (is.null(df) || !nrow(df)) df <- data.frame(id = character(), name = character(), parent = character())
+  df <- df[, c("id", "name", "parent")]
+  rhandsontable::rhandsontable(df, rowHeaders = NULL, stretchH = "all", useTypes = FALSE) |>
+    rhandsontable::hot_col("parent", type = "dropdown", source = parents) |>
+    rhandsontable::hot_cols(colWidths = c(55, 110, 60)) |>
+    rhandsontable::hot_context_menu(allowColEdit = FALSE)
+}
+
 #' Read an id/name table back from rhandsontable
 #' @keywords internal
 read_idname <- function(x) {

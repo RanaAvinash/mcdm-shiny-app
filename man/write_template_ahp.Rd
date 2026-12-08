@@ -4,7 +4,13 @@
 \alias{write_template_ahp}
 \title{Write an AHP / Fuzzy AHP input template}
 \usage{
-write_template_ahp(path, criteria, experts, alternatives = NULL)
+write_template_ahp(
+  path,
+  criteria,
+  experts,
+  alternatives = NULL,
+  subcriteria = NULL
+)
 }
 \arguments{
 \item{path}{Output .xlsx path.}
@@ -12,8 +18,11 @@ write_template_ahp(path, criteria, experts, alternatives = NULL)
 \item{criteria, experts}{Data frames with columns id and name.}
 
 \item{alternatives}{Optional data frame with columns id and name.}
+
+\item{subcriteria}{Optional data frame with columns id, name and parent.}
 }
 \description{
-One sheet per expert for the criteria ("E1_criteria") and, if
-alternatives are given, one sheet per expert and criterion ("E1_C1").
+One sheet per expert for the criteria ("E1_criteria"), one per expert and
+criterion with sub-criteria ("E1_sub_C2"), and, if alternatives are given,
+one per expert and leaf of the hierarchy ("E1_C1", "E1_C2.1").
 }

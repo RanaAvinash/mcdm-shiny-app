@@ -1,6 +1,6 @@
 Package: mcdmapp
 Title: Shiny App for AHP, Fuzzy AHP, Fuzzy Delphi, ISM, TISM and MICMAC
-Version: 0.1.0
+Version: 0.2.0
 Authors@R: person("Avinash", "Rana", role = c("aut", "cre"),
     email = "140587865+RanaAvinash@users.noreply.github.com")
 Description: An R Shiny application for multi-criteria decision-making and
@@ -23,6 +23,7 @@ Imports:
     igraph,
     ggplot2,
     ggrepel,
+    plotly,
     stats,
     utils
 Suggests:

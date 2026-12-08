@@ -31,6 +31,13 @@ mod_ahp_ui <- function(id, fuzzy = FALSE) {
           actionButton(ns("resize"), "Set up blank matrices", class = "btn-sm btn-outline-secondary"),
           actionButton(ns("use_fd"), "Use Fuzzy Delphi factors", class = "btn-sm btn-outline-secondary"),
           if (fuzzy) actionButton(ns("copy_ahp"), "Copy inputs from AHP tab", class = "btn-sm btn-outline-secondary")),
+      h6(class = "mt-2", "Sub-criteria"),
+      div(class = "d-flex gap-2",
+          selectInput(ns("sub_parent"), "Under criterion", NULL, width = "60%"),
+          numericInput(ns("sub_n"), "How many", 2, 1, 15, width = "40%")),
+      div(class = "d-flex gap-2 flex-wrap",
+          actionButton(ns("add_sub"), "Add sub-criteria", class = "btn-sm btn-outline-secondary"),
+          actionButton(ns("clear_sub"), "Remove all", class = "btn-sm btn-outline-secondary")),
       hr(),
       h5("Settings"),
       method_input,
@@ -39,8 +46,10 @@ mod_ahp_ui <- function(id, fuzzy = FALSE) {
     bslib::navset_card_tab(
       id = ns("tabs"),
       bslib::nav_panel("Input",
-        bslib::layout_columns(col_widths = c(4, 4, 4),
+        bslib::layout_columns(col_widths = c(3, 3, 3, 3),
           div(h6("Criteria"), rhandsontable::rHandsontableOutput(ns("criteria"))),
+          div(h6("Sub-criteria (optional)"), rhandsontable::rHandsontableOutput(ns("subcriteria")),
+              p(class = "small text-muted mt-1", "Add them with the buttons on the left. A criterion needs 2 or more.")),
           div(h6("Alternatives (optional)"), rhandsontable::rHandsontableOutput(ns("alternatives"))),
           div(h6("Experts"), rhandsontable::rHandsontableOutput(ns("experts")))),
         hr(),
@@ -56,16 +65,19 @@ mod_ahp_ui <- function(id, fuzzy = FALSE) {
       bslib::nav_panel("Weights",
         uiOutput(ns("summary")),
         bslib::layout_columns(col_widths = c(6, 6),
-          div(DT::DTOutput(ns("weights"), fill = FALSE), uiOutput(ns("hint"))),
+          div(DT::DTOutput(ns("weights"), fill = FALSE), uiOutput(ns("hint")),
+              uiOutput(ns("sub_block"))),
           div(plotOutput(ns("weights_plot"), height = "380px", fill = FALSE), plot_download_ui(ns, "weights_plot"))),
         downloadButton(ns("xlsx"), "Download results (.xlsx)", class = "btn-sm btn-outline-secondary mt-2")),
       bslib::nav_panel("Consistency",
         h6("Criteria matrix, per expert"), DT::DTOutput(ns("cons_expert"), fill = FALSE),
+        uiOutput(ns("cons_sub_block")),
         h6(class = "mt-3", "Alternatives matrices (aggregated)"), DT::DTOutput(ns("cons_alt"), fill = FALSE),
         h6(class = "mt-3", "Aggregated criteria matrix"), DT::DTOutput(ns("agg_matrix"), fill = FALSE)),
       bslib::nav_panel("Ranking",
         bslib::layout_columns(col_widths = c(5, 7),
-          div(DT::DTOutput(ns("ranking"), fill = FALSE), h6(class = "mt-3", "Local weights of alternatives"),
+          div(DT::DTOutput(ns("ranking"), fill = FALSE),
+              h6(class = "mt-3", "Local weights of alternatives (columns are leaves of the hierarchy)"),
               DT::DTOutput(ns("local"), fill = FALSE)),
           div(plotOutput(ns("rank_plot"), height = "380px", fill = FALSE), plot_download_ui(ns, "rank_plot")))),
       bslib::nav_panel("Sensitivity",
@@ -107,23 +119,33 @@ mod_ahp_server <- function(id, rv, fuzzy = FALSE) {
       }
     }, ignoreInit = TRUE)
 
+    empty_sub <- function() data.frame(id = character(), name = character(), parent = character(),
+                                       stringsAsFactors = FALSE)
     blank <- function(nc, na, ne, crit = NULL, alts = NULL, exps = NULL) {
       crit <- crit %||% default_ids("C", nc)
       alts <- alts %||% (if (na > 0) default_ids("A", na) else default_ids("A", 0))
       exps <- exps %||% default_ids("E", ne)
-      list(criteria = crit, alternatives = alts, experts = exps,
-           crit_mats = list(), alt_mats = list())
+      list(criteria = crit, subcriteria = empty_sub(), alternatives = alts, experts = exps,
+           crit_mats = list(), sub_mats = list(), alt_mats = list())
     }
     # keep every matrix in step with the current ids
     conform <- function(x) {
+      if (is.null(x$subcriteria)) x$subcriteria <- empty_sub()
+      x$subcriteria <- x$subcriteria[x$subcriteria$parent %in% x$criteria$id, , drop = FALSE]
+      h <- ahp_leaves(x$criteria, x$subcriteria)
       cm <- list()
       for (e in x$experts$id) cm[[e]] <- reshape_square(x$crit_mats[[e]], x$criteria$id)
-      am <- list()
-      if (nrow(x$alternatives) >= 2) for (c in x$criteria$id) {
-        am[[c]] <- list()
-        for (e in x$experts$id) am[[c]][[e]] <- reshape_square(x$alt_mats[[c]][[e]], x$alternatives$id)
+      sm <- list()
+      for (c in h$with_subs) {
+        sm[[c]] <- list()
+        for (e in x$experts$id) sm[[c]][[e]] <- reshape_square(x$sub_mats[[c]][[e]], h$subs[[c]])
       }
-      x$crit_mats <- cm; x$alt_mats <- am
+      am <- list()
+      if (nrow(x$alternatives) >= 2) for (lf in h$leaves) {
+        am[[lf]] <- list()
+        for (e in x$experts$id) am[[lf]][[e]] <- reshape_square(x$alt_mats[[lf]][[e]], x$alternatives$id)
+      }
+      x$crit_mats <- cm; x$sub_mats <- sm; x$alt_mats <- am
       x
     }
     set_input <- function(x) {
@@ -140,7 +162,26 @@ mod_ahp_server <- function(id, rv, fuzzy = FALSE) {
     observeEvent(input$resize, {
       old <- rv[[key_in]]
       x <- blank(input$n_crit, input$n_alt, input$n_exp)
-      x$crit_mats <- old$crit_mats; x$alt_mats <- old$alt_mats
+      x$subcriteria <- old$subcriteria
+      x$crit_mats <- old$crit_mats; x$sub_mats <- old$sub_mats; x$alt_mats <- old$alt_mats
+      set_input(x)
+    })
+    observeEvent(input$add_sub, {
+      x <- rv[[key_in]]
+      cid <- input$sub_parent
+      req(cid %in% x$criteria$id, input$sub_n >= 1)
+      have <- x$subcriteria$id[x$subcriteria$parent == cid]
+      k <- length(have) + seq_len(input$sub_n)
+      ids <- paste0(cid, ".", k)
+      while (any(ids %in% c(x$subcriteria$id, x$criteria$id))) { k <- k + input$sub_n; ids <- paste0(cid, ".", k) }
+      x$subcriteria <- rbind(x$subcriteria, data.frame(id = ids, name = "", parent = cid, stringsAsFactors = FALSE))
+      set_input(x)
+      if (length(have) + input$sub_n == 1)
+        showNotification("A criterion needs at least 2 sub-criteria; add one more.", type = "warning")
+    })
+    observeEvent(input$clear_sub, {
+      x <- rv[[key_in]]
+      x$subcriteria <- empty_sub(); x$sub_mats <- list()
       set_input(x)
     })
     observeEvent(input$use_fd, {
@@ -171,13 +212,19 @@ mod_ahp_server <- function(id, rv, fuzzy = FALSE) {
       filename = function() if (fuzzy) "fuzzy_ahp_template.xlsx" else "ahp_template.xlsx",
       content = function(file) {
         x <- rv[[key_in]]
-        write_template_ahp(file, x$criteria, x$experts, if (nrow(x$alternatives) >= 2) x$alternatives)
+        write_template_ahp(file, x$criteria, x$experts, if (nrow(x$alternatives) >= 2) x$alternatives,
+                           x$subcriteria)
       })
 
     # id tables -----------------------------------------------------------------
     output$criteria <- rhandsontable::renderRHandsontable({ st$version; hot_idname(isolate(rv[[key_in]]$criteria)) })
     output$alternatives <- rhandsontable::renderRHandsontable({ st$version; hot_idname(isolate(rv[[key_in]]$alternatives)) })
     output$experts <- rhandsontable::renderRHandsontable({ st$version; hot_idname(isolate(rv[[key_in]]$experts)) })
+    output$subcriteria <- rhandsontable::renderRHandsontable({
+      st$version
+      x <- isolate(rv[[key_in]])
+      hot_subcriteria(x$subcriteria, x$criteria$id)
+    })
     for (part in c("criteria", "alternatives", "experts")) local({
       p <- part
       observeEvent(input[[p]], {
@@ -187,16 +234,7 @@ mod_ahp_server <- function(id, rv, fuzzy = FALSE) {
         changed_ids <- !identical(d$id, x[[p]]$id)
         if (changed_ids && any(duplicated(d$id))) { notify_errors("Ids must be unique."); return() }
         if (changed_ids) {
-          # carry matrices over to the renamed ids
-          if (p == "criteria") {
-            for (e in names(x$crit_mats)) dimnames(x$crit_mats[[e]]) <- list(d$id, d$id)
-            names(x$alt_mats) <- d$id[match(names(x$alt_mats), x$criteria$id)]
-          } else if (p == "alternatives") {
-            for (c in names(x$alt_mats)) for (e in names(x$alt_mats[[c]])) dimnames(x$alt_mats[[c]][[e]]) <- list(d$id, d$id)
-          } else {
-            names(x$crit_mats) <- d$id
-            for (c in names(x$alt_mats)) names(x$alt_mats[[c]]) <- d$id
-          }
+          x <- ahp_rename(x, p, x[[p]]$id, d$id)
           x[[p]] <- d
           set_input(x)
         } else {
@@ -205,24 +243,52 @@ mod_ahp_server <- function(id, rv, fuzzy = FALSE) {
         }
       })
     })
+    observeEvent(input$subcriteria, {
+      m <- hot_data(input$subcriteria)
+      x <- rv[[key_in]]
+      d <- if (is.null(m)) empty_sub() else
+        data.frame(id = trimws(m[, 1]), name = ifelse(is.na(m[, 2]), "", m[, 2]),
+                   parent = trimws(m[, 3]), stringsAsFactors = FALSE)
+      d <- d[!is.na(d$id) & nzchar(d$id), , drop = FALSE]
+      old <- x$subcriteria
+      if (identical(d, old)) return()
+      if (nrow(d) == nrow(old) && identical(d$parent, old$parent) && !identical(d$id, old$id)) {
+        if (any(duplicated(c(d$id, x$criteria$id)))) { notify_errors("Ids must be unique."); return() }
+        x <- ahp_rename(x, "subcriteria", old$id, d$id)
+      }
+      structural <- !identical(d$id, old$id) || !identical(d$parent, old$parent)
+      x$subcriteria <- d
+      if (structural) set_input(x) else rv[[key_in]] <- x
+    })
 
     # matrix editor -----------------------------------------------------------------
     observe({
       st$version
       x <- rv[[key_in]]; req(x)
+      h <- ahp_leaves(x$criteria, x$subcriteria)
       updateSelectInput(session, "sel_expert", choices = x$experts$id,
                         selected = isolate(if (isTRUE(input$sel_expert %in% x$experts$id)) input$sel_expert))
       ch <- c("Criteria" = "criteria")
-      if (nrow(x$alternatives) >= 2) ch <- c(ch, stats::setNames(x$criteria$id, paste("Alternatives under", x$criteria$id)))
+      if (length(h$with_subs)) ch <- c(ch, stats::setNames(paste0("sub:", h$with_subs), paste("Sub-criteria of", h$with_subs)))
+      if (nrow(x$alternatives) >= 2) ch <- c(ch, stats::setNames(paste0("alt:", h$leaves), paste("Alternatives under", h$leaves)))
       updateSelectInput(session, "sel_matrix", choices = ch,
                         selected = isolate(if (isTRUE(input$sel_matrix %in% ch)) input$sel_matrix))
       updateSelectInput(session, "sens_crit", choices = x$criteria$id)
+      updateSelectInput(session, "sub_parent", choices = x$criteria$id,
+                        selected = isolate(if (isTRUE(input$sub_parent %in% x$criteria$id)) input$sub_parent))
     })
-    current_ids <- reactive({
-      x <- rv[[key_in]]
-      if (identical(input$sel_matrix, "criteria")) x$criteria$id else x$alternatives$id
-    })
-    get_mat <- function(x, sel, e) if (identical(sel, "criteria")) x$crit_mats[[e]] else x$alt_mats[[sel]][[e]]
+    get_mat <- function(x, sel, e) {
+      if (identical(sel, "criteria")) return(x$crit_mats[[e]])
+      key <- sub("^(sub|alt):", "", sel)
+      if (startsWith(sel, "sub:")) x$sub_mats[[key]][[e]] else x$alt_mats[[key]][[e]]
+    }
+    set_mat <- function(x, sel, e, m) {
+      key <- sub("^(sub|alt):", "", sel)
+      if (identical(sel, "criteria")) x$crit_mats[[e]] <- m
+      else if (startsWith(sel, "sub:")) x$sub_mats[[key]][[e]] <- m
+      else x$alt_mats[[key]][[e]] <- m
+      x
+    }
     output$matrix <- rhandsontable::renderRHandsontable({
       st$mversion
       req(input$sel_expert, input$sel_matrix)
@@ -233,12 +299,11 @@ mod_ahp_server <- function(id, rv, fuzzy = FALSE) {
     })
     observeEvent(input$matrix, {
       x <- rv[[key_in]]
-      ids <- current_ids()
-      m <- read_square(input$matrix, ids)
+      old <- get_mat(x, input$sel_matrix, input$sel_expert)
+      req(!is.null(old))
+      m <- read_square(input$matrix, rownames(old))
       req(!is.null(m), input$sel_expert)
-      if (identical(input$sel_matrix, "criteria")) x$crit_mats[[input$sel_expert]] <- m
-      else x$alt_mats[[input$sel_matrix]][[input$sel_expert]] <- m
-      rv[[key_in]] <- x
+      rv[[key_in]] <- set_mat(x, input$sel_matrix, input$sel_expert, m)
     })
     output$live_cr <- renderUI({
       x <- rv[[key_in]]; req(x, input$sel_expert, input$sel_matrix)
@@ -261,11 +326,14 @@ mod_ahp_server <- function(id, rv, fuzzy = FALSE) {
     # run -------------------------------------------------------------------------------
     observeEvent(input$run, {
       x <- rv[[key_in]]
+      if (notify_errors(validate_subcriteria(x$criteria, x$subcriteria))) return()
       alts <- if (nrow(x$alternatives) >= 2) x$alt_mats else NULL
-      res <- safely_run(if (fuzzy) fahp_run(x$crit_mats, alts, method = input$method)
-                        else ahp_run(x$crit_mats, alts, aggregation = input$aggregation, method = input$method))
+      subs <- if (length(x$sub_mats)) x$sub_mats else NULL
+      res <- safely_run(if (fuzzy) fahp_run(x$crit_mats, alts, method = input$method, subcriteria = subs)
+                        else ahp_run(x$crit_mats, alts, aggregation = input$aggregation, method = input$method,
+                                     subcriteria = subs))
       req(res)
-      res$names <- name_map(x$criteria)
+      res$names <- c(name_map(x$criteria), name_map(x$subcriteria))
       res$alt_names <- name_map(x$alternatives)
       rv[[key_res]] <- res
       bslib::nav_select("tabs", "Weights", session = session)
@@ -345,7 +413,34 @@ mod_ahp_server <- function(id, rv, fuzzy = FALSE) {
       d <- cbind(d[1], name = unname(r$alt_names[d$alternative]), d[-1])
       dt_table(d)
     })
-    output$local <- DT::renderDT({ r <- res(); req(r, !is.null(r$alt_local)); dt_matrix(r$alt_local) })
+    output$local <- DT::renderDT({
+      r <- res(); req(r, !is.null(r$alt_local))
+      dt_matrix(if (!is.null(r$alt_local_leaf)) r$alt_local_leaf else r$alt_local)
+    })
+    output$sub_block <- renderUI({
+      r <- res(); req(r, !is.null(r$subcriteria))
+      ns <- session$ns
+      tagList(h6(class = "mt-3", "Sub-criteria weights"),
+              p(class = "small text-muted", "Global weight = criterion weight x local weight."),
+              DT::DTOutput(ns("sub_weights"), fill = FALSE))
+    })
+    output$sub_weights <- DT::renderDT({
+      r <- res(); req(r, !is.null(r$subcriteria))
+      d <- r$subcriteria
+      d <- cbind(d[1:2], name = unname(r$names[d$subcriterion]), d[-(1:2)])
+      dt_table(d)
+    })
+    output$cons_sub_block <- renderUI({
+      r <- res(); req(r, !is.null(r$sub_consistency))
+      tagList(h6(class = "mt-3", "Sub-criteria matrices (aggregated)"),
+              DT::DTOutput(session$ns("cons_sub"), fill = FALSE))
+    })
+    output$cons_sub <- DT::renderDT({
+      r <- res(); req(r, !is.null(r$sub_consistency))
+      d <- r$sub_consistency
+      d$status <- ifelse(d$CR <= 0.1, "OK", "Revise")
+      dt_table(d)
+    })
     rank_plot <- reactive({ r <- res(); req(r, !is.null(r$global)); plot_weights(r$global, "Global scores of alternatives") })
     output$rank_plot <- renderPlot(rank_plot(), res = 96)
     plot_download_server(output, "rank_plot", rank_plot, "alternative_scores", 8, 5)
@@ -384,12 +479,38 @@ results_tables_ahp <- function(r, fuzzy = FALSE) {
     list(criteria_weights = r$criteria, consistency = r$consistency,
          comparison = r$comparison,
          fuzzy_matrix = matrix(fmt_tfn(F$l, F$m, F$u), nrow(F$m), dimnames = dimnames(F$m)),
-         alt_local = r$alt_local, alt_consistency = r$alt_consistency, ranking = r$ranking)
+         subcriteria = r$subcriteria, sub_consistency = r$sub_consistency,
+         alt_local = r$alt_local_leaf %||% r$alt_local, alt_consistency = r$alt_consistency, ranking = r$ranking)
   } else {
     list(criteria_weights = data.frame(criterion = names(r$criteria_weights), weight = r$criteria_weights),
          consistency = data.frame(lambda_max = r$criteria$lambda_max, CI = r$criteria$CI,
                                   RI = r$criteria$RI, CR = r$criteria$CR),
          per_expert = r$per_expert, criteria_matrix = r$criteria_matrix,
-         alt_local = r$alt_local, alt_consistency = r$alt_consistency, ranking = r$ranking)
+         subcriteria = r$subcriteria, sub_consistency = r$sub_consistency,
+         alt_local = r$alt_local_leaf %||% r$alt_local, alt_consistency = r$alt_consistency, ranking = r$ranking)
   }
+}
+
+#' Rename ids everywhere in an AHP input
+#' @keywords internal
+ahp_rename <- function(x, part, old, new) {
+  map <- stats::setNames(new, old)
+  ren <- function(v) { if (is.null(v)) return(v); k <- v %in% old; v[k] <- map[v[k]]; v }
+  rdim <- function(m) { dimnames(m) <- list(ren(rownames(m)), ren(colnames(m))); m }
+  if (part == "criteria") {
+    x$crit_mats <- lapply(x$crit_mats, rdim)
+    names(x$sub_mats) <- ren(names(x$sub_mats))
+    x$subcriteria$parent <- ren(x$subcriteria$parent)
+    names(x$alt_mats) <- ren(names(x$alt_mats))
+  } else if (part == "subcriteria") {
+    x$sub_mats <- lapply(x$sub_mats, function(l) lapply(l, rdim))
+    names(x$alt_mats) <- ren(names(x$alt_mats))
+  } else if (part == "alternatives") {
+    x$alt_mats <- lapply(x$alt_mats, function(l) lapply(l, rdim))
+  } else if (part == "experts") {
+    names(x$crit_mats) <- ren(names(x$crit_mats))
+    x$sub_mats <- lapply(x$sub_mats, function(l) { names(l) <- ren(names(l)); l })
+    x$alt_mats <- lapply(x$alt_mats, function(l) { names(l) <- ren(names(l)); l })
+  }
+  x
 }

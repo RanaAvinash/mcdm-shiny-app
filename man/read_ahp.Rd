@@ -10,7 +10,8 @@ read_ahp(path)
 \item{path}{Path to the .xlsx file.}
 }
 \value{
-list(criteria, alternatives, experts, crit_mats, alt_mats)
+list(criteria, subcriteria, alternatives, experts, crit_mats,
+sub_mats, alt_mats)
 }
 \description{
 Read a filled AHP / Fuzzy AHP template

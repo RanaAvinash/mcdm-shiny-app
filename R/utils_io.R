@@ -117,30 +117,80 @@ read_fdelphi <- function(path) {
 
 # AHP / Fuzzy AHP ----------------------------------------------------------------
 
+#' Leaves of an AHP hierarchy
+#'
+#' A criterion with two or more sub-criteria is replaced by its
+#' sub-criteria; any other criterion is a leaf itself.
+#'
+#' @param criteria Data frame with column id.
+#' @param subcriteria Optional data frame with columns id and parent.
+#' @return list(leaves = character vector of leaf ids,
+#'   with_subs = criteria ids that have sub-criteria,
+#'   subs = named list of sub-criterion ids by criterion).
+#' @export
+ahp_leaves <- function(criteria, subcriteria = NULL) {
+  subs <- list()
+  if (!is.null(subcriteria) && nrow(subcriteria)) {
+    for (cid in criteria$id) {
+      k <- subcriteria$id[subcriteria$parent %in% cid]
+      if (length(k) >= 2) subs[[cid]] <- k
+    }
+  }
+  leaves <- unlist(lapply(criteria$id, function(cid) if (!is.null(subs[[cid]])) subs[[cid]] else cid))
+  list(leaves = unname(leaves), with_subs = names(subs), subs = subs)
+}
+
+#' Check sub-criteria definitions
+#' @param criteria Data frame with column id.
+#' @param subcriteria Data frame with columns id, name and parent.
+#' @return Character vector of problems.
+#' @export
+validate_subcriteria <- function(criteria, subcriteria) {
+  if (is.null(subcriteria) || !nrow(subcriteria)) return(character())
+  errs <- character()
+  bad <- subcriteria$id[!subcriteria$parent %in% criteria$id]
+  if (length(bad)) errs <- c(errs, sprintf("Sub-criterion %s has no valid parent criterion.", bad))
+  n <- table(factor(subcriteria$parent, levels = criteria$id))
+  one <- names(n)[n == 1]
+  if (length(one)) errs <- c(errs, sprintf("Criterion %s has only one sub-criterion; add another or remove it.", one))
+  dup <- intersect(subcriteria$id, criteria$id)
+  if (length(dup) || any(duplicated(subcriteria$id)))
+    errs <- c(errs, "Sub-criterion ids must be unique and different from criterion ids.")
+  errs
+}
+
 #' Write an AHP / Fuzzy AHP input template
 #'
-#' One sheet per expert for the criteria ("E1_criteria") and, if
-#' alternatives are given, one sheet per expert and criterion ("E1_C1").
+#' One sheet per expert for the criteria ("E1_criteria"), one per expert and
+#' criterion with sub-criteria ("E1_sub_C2"), and, if alternatives are given,
+#' one per expert and leaf of the hierarchy ("E1_C1", "E1_C2.1").
 #' @param path Output .xlsx path.
 #' @param criteria,experts Data frames with columns id and name.
 #' @param alternatives Optional data frame with columns id and name.
+#' @param subcriteria Optional data frame with columns id, name and parent.
 #' @export
-write_template_ahp <- function(path, criteria, experts, alternatives = NULL) {
+write_template_ahp <- function(path, criteria, experts, alternatives = NULL, subcriteria = NULL) {
   wb <- openxlsx::createWorkbook()
   add_instructions(wb, c(
     "AHP / Fuzzy AHP template.",
     "Fill only the yellow upper-triangle cells. Grey cells are filled automatically.",
     "Cell (row i, column j) = how much more important row i is than column j.",
     "Use Saaty values 1-9, or fractions 1/2 ... 1/9 when column j is more important.",
-    "Sheet 'E1_criteria' compares criteria for expert E1; 'E1_C1' compares alternatives under criterion C1.",
+    "Sheet 'E1_criteria' compares criteria for expert E1.",
+    "Sheet 'E1_sub_C2' compares the sub-criteria of criterion C2 (only for criteria that have sub-criteria).",
+    "Sheet 'E1_C1' compares alternatives under C1; with sub-criteria, under each sub-criterion (e.g. 'E1_C2.1').",
     "Keep sheet names and ids unchanged."))
   add_table_sheet(wb, "criteria", criteria[, c("id", "name")])
+  has_sub <- !is.null(subcriteria) && nrow(subcriteria)
+  if (has_sub) add_table_sheet(wb, "subcriteria", subcriteria[, c("id", "name", "parent")])
   if (!is.null(alternatives) && nrow(alternatives)) add_table_sheet(wb, "alternatives", alternatives[, c("id", "name")])
   add_table_sheet(wb, "experts", experts[, c("id", "name")])
+  h <- ahp_leaves(criteria, subcriteria)
   for (e in experts$id) {
     add_matrix_sheet(wb, substr(paste0(e, "_criteria"), 1, 31), criteria$id)
-    if (!is.null(alternatives) && nrow(alternatives)) for (cid in criteria$id) {
-      add_matrix_sheet(wb, substr(paste0(e, "_", cid), 1, 31), alternatives$id)
+    for (cid in h$with_subs) add_matrix_sheet(wb, substr(paste0(e, "_sub_", cid), 1, 31), h$subs[[cid]])
+    if (!is.null(alternatives) && nrow(alternatives)) for (lf in h$leaves) {
+      add_matrix_sheet(wb, substr(paste0(e, "_", lf), 1, 31), alternatives$id)
     }
   }
   openxlsx::saveWorkbook(wb, path, overwrite = TRUE)
@@ -148,32 +198,49 @@ write_template_ahp <- function(path, criteria, experts, alternatives = NULL) {
 }
 
 #' Read a filled AHP / Fuzzy AHP template
-#' @return list(criteria, alternatives, experts, crit_mats, alt_mats)
+#' @return list(criteria, subcriteria, alternatives, experts, crit_mats,
+#'   sub_mats, alt_mats)
 #' @param path Path to the .xlsx file.
 #' @export
 read_ahp <- function(path) {
   sh <- readxl::excel_sheets(path)
   if (!"criteria" %in% sh) stop("The workbook has no 'criteria' sheet.", call. = FALSE)
   criteria <- read_id_sheet(path, "criteria")
+  subcriteria <- NULL
+  if ("subcriteria" %in% sh) {
+    d <- as.data.frame(readxl::read_excel(path, sheet = "subcriteria", col_types = "text"))
+    names(d) <- tolower(names(d))
+    if (!all(c("id", "name", "parent") %in% names(d)))
+      stop("Sheet 'subcriteria' needs columns 'id', 'name' and 'parent'.", call. = FALSE)
+    d <- d[!is.na(d$id) & nzchar(trimws(d$id)), c("id", "name", "parent")]
+    d$id <- trimws(d$id); d$parent <- trimws(d$parent); d$name[is.na(d$name)] <- ""
+    errs <- validate_subcriteria(criteria, d)
+    if (length(errs)) stop(paste(errs, collapse = "\n"), call. = FALSE)
+    subcriteria <- d
+  }
   alternatives <- if ("alternatives" %in% sh) read_id_sheet(path, "alternatives") else NULL
   ex_sheets <- grep("_criteria$", sh, value = TRUE)
   if (!length(ex_sheets)) stop("No expert sheets named like 'E1_criteria' were found.", call. = FALSE)
   experts <- sub("_criteria$", "", ex_sheets)
   crit_mats <- stats::setNames(lapply(ex_sheets, function(s) read_matrix_sheet(path, s)), experts)
+  need <- function(s) {
+    s <- substr(s, 1, 31)
+    if (!s %in% sh) stop(sprintf("Missing sheet '%s'.", s), call. = FALSE)
+    read_matrix_sheet(path, s)
+  }
+  h <- ahp_leaves(criteria, subcriteria)
+  sub_mats <- list()
+  for (cid in h$with_subs)
+    sub_mats[[cid]] <- stats::setNames(lapply(experts, function(e) need(paste0(e, "_sub_", cid))), experts)
   alt_mats <- NULL
   if (!is.null(alternatives)) {
     alt_mats <- list()
-    for (cid in criteria$id) {
-      alt_mats[[cid]] <- stats::setNames(lapply(experts, function(e) {
-        s <- substr(paste0(e, "_", cid), 1, 31)
-        if (!s %in% sh) stop(sprintf("Missing sheet '%s'.", s), call. = FALSE)
-        read_matrix_sheet(path, s)
-      }), experts)
-    }
+    for (lf in h$leaves)
+      alt_mats[[lf]] <- stats::setNames(lapply(experts, function(e) need(paste0(e, "_", lf))), experts)
   }
-  list(criteria = criteria, alternatives = alternatives,
+  list(criteria = criteria, subcriteria = subcriteria, alternatives = alternatives,
        experts = data.frame(id = experts, name = "", stringsAsFactors = FALSE),
-       crit_mats = crit_mats, alt_mats = alt_mats)
+       crit_mats = crit_mats, sub_mats = sub_mats, alt_mats = alt_mats)
 }
 
 # ISM / TISM ---------------------------------------------------------------------

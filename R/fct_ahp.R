@@ -197,8 +197,11 @@ ahp_inconsistency_hint <- function(A, weights) {
 #' Run a full AHP analysis (criteria and optional alternatives)
 #'
 #' @param criteria List of expert criteria matrices (complete or upper triangle).
-#' @param alternatives Optional named list, one element per criterion, each a
-#'   list of expert matrices comparing the alternatives under that criterion.
+#' @param alternatives Optional named list, one element per leaf of the
+#'   hierarchy (each sub-criterion, and each criterion that has no
+#'   sub-criteria), each a list of expert matrices comparing the alternatives.
+#' @param subcriteria Optional named list, one element per criterion that has
+#'   sub-criteria, each a list of expert matrices comparing them.
 #' @param aggregation "AIJ" or "AIP".
 #' @param method Weighting method passed to [ahp_weights()].
 #' @param expert_weights Optional expert weights.
@@ -206,7 +209,8 @@ ahp_inconsistency_hint <- function(A, weights) {
 #'   alternative weights and global scores.
 #' @export
 ahp_run <- function(criteria, alternatives = NULL, aggregation = c("AIJ", "AIP"),
-                    method = c("eigen", "geometric"), expert_weights = NULL) {
+                    method = c("eigen", "geometric"), expert_weights = NULL,
+                    subcriteria = NULL) {
   aggregation <- match.arg(aggregation)
   method <- match.arg(method)
   crit <- lapply(criteria, ahp_complete)
@@ -229,27 +233,90 @@ ahp_run <- function(criteria, alternatives = NULL, aggregation = c("AIJ", "AIP")
               per_expert = per_expert, aggregation = aggregation, method = method,
               hint = if (agg$CR > 0.1) ahp_inconsistency_hint(agg_mat, agg$weights) else NULL)
 
+  level <- function(mats, label) {
+    ms <- lapply(mats, ahp_complete)
+    e2 <- unlist(lapply(seq_along(ms), function(k) ahp_validate(ms[[k]],
+                   label = sprintf("%s, expert %s", label, names(ms)[k] %||% k))))
+    if (length(e2)) stop(paste(e2, collapse = "\n"), call. = FALSE)
+    am <- ahp_aggregate(ms, expert_weights)
+    aw <- ahp_weights(am, method)
+    list(weights = if (aggregation == "AIJ") aw$weights else ahp_aip(ms, method, expert_weights),
+         matrix = am, lambda_max = aw$lambda_max, CI = aw$CI, CR = aw$CR)
+  }
+  hierarchy_run(res, cw, subcriteria, alternatives, level)
+}
+
+#' Combine criteria, sub-criteria and alternatives into global results
+#'
+#' Shared by [ahp_run()] and [fahp_run()].
+#'
+#' @param res Result list built so far.
+#' @param cw Named criteria weights.
+#' @param subcriteria Named list (by criterion id) of expert matrices
+#'   comparing that criterion's sub-criteria; criteria without an entry have
+#'   no sub-criteria.
+#' @param alternatives Named list (by leaf id: a sub-criterion, or a
+#'   criterion without sub-criteria) of expert matrices comparing the
+#'   alternatives under that leaf.
+#' @param level Function(mats, label) returning weights, matrix and
+#'   consistency for one set of expert matrices.
+#' @keywords internal
+hierarchy_run <- function(res, cw, subcriteria, alternatives, level) {
+  subcriteria <- subcriteria[vapply(subcriteria, function(x) length(x) > 0, logical(1))]
+  leaf_w <- numeric(); leaf_parent <- character()
+  sub_rows <- list(); sub_cons <- list(); sub_mats <- list()
+  for (cn in names(cw)) {
+    if (!is.null(subcriteria[[cn]])) {
+      lv <- level(subcriteria[[cn]], sprintf("Sub-criteria of %s", cn))
+      sub_mats[[cn]] <- lv$matrix
+      sub_rows[[cn]] <- data.frame(criterion = cn, subcriterion = names(lv$weights),
+                                   local_weight = as.vector(lv$weights),
+                                   global_weight = as.vector(lv$weights) * cw[[cn]],
+                                   stringsAsFactors = FALSE)
+      sub_cons[[cn]] <- data.frame(criterion = cn, lambda_max = lv$lambda_max,
+                                   CI = lv$CI, CR = lv$CR, stringsAsFactors = FALSE)
+      leaf_w <- c(leaf_w, stats::setNames(as.vector(lv$weights) * cw[[cn]], names(lv$weights)))
+      leaf_parent <- c(leaf_parent, stats::setNames(rep(cn, length(lv$weights)), names(lv$weights)))
+    } else {
+      leaf_w <- c(leaf_w, cw[cn])
+      leaf_parent <- c(leaf_parent, stats::setNames(cn, cn))
+    }
+  }
+  if (any(duplicated(names(leaf_w)))) stop("Criterion and sub-criterion ids must all be different.", call. = FALSE)
+  res$leaf_weights <- leaf_w
+  res$leaf_parent <- leaf_parent
+  if (length(sub_rows)) {
+    res$subcriteria <- do.call(rbind, sub_rows)
+    rownames(res$subcriteria) <- NULL
+    res$sub_consistency <- do.call(rbind, sub_cons)
+    res$sub_matrices <- sub_mats
+  }
+
   if (!is.null(alternatives) && length(alternatives)) {
     local <- list(); alt_cons <- list(); alt_mats <- list()
-    for (cn in names(cw)) {
-      ms <- lapply(alternatives[[cn]], ahp_complete)
-      e2 <- unlist(lapply(seq_along(ms), function(k) ahp_validate(ms[[k]],
-                     label = sprintf("Alternatives under %s, expert %s", cn, k))))
-      if (length(e2)) stop(paste(e2, collapse = "\n"), call. = FALSE)
-      am <- ahp_aggregate(ms, expert_weights)
-      aw <- ahp_weights(am, method)
-      local[[cn]] <- if (aggregation == "AIJ") aw$weights else ahp_aip(ms, method, expert_weights)
-      alt_mats[[cn]] <- am
-      alt_cons[[cn]] <- data.frame(criterion = cn, lambda_max = aw$lambda_max,
-                                   CI = aw$CI, CR = aw$CR, stringsAsFactors = FALSE)
+    for (lf in names(leaf_w)) {
+      if (is.null(alternatives[[lf]])) stop(sprintf("No alternatives matrices for %s.", lf), call. = FALSE)
+      lv <- level(alternatives[[lf]], sprintf("Alternatives under %s", lf))
+      local[[lf]] <- lv$weights
+      alt_mats[[lf]] <- lv$matrix
+      alt_cons[[lf]] <- data.frame(criterion = lf, lambda_max = lv$lambda_max,
+                                   CI = lv$CI, CR = lv$CR, stringsAsFactors = FALSE)
     }
-    L <- do.call(cbind, local)
-    colnames(L) <- names(cw)
-    global <- as.vector(L %*% cw[colnames(L)])
-    names(global) <- rownames(L)
+    LL <- do.call(cbind, local)
+    colnames(LL) <- names(leaf_w)
+    global <- as.vector(LL %*% leaf_w)
+    names(global) <- rownames(LL)
+    # alternatives' scores under each top-level criterion (for sensitivity)
+    L <- vapply(names(cw), function(cn) {
+      lf <- names(leaf_parent)[leaf_parent == cn]
+      as.vector(LL[, lf, drop = FALSE] %*% (leaf_w[lf] / sum(leaf_w[lf])))
+    }, numeric(nrow(LL)))
+    L <- matrix(L, nrow(LL), dimnames = list(rownames(LL), names(cw)))
     res$alt_local <- L
+    res$alt_local_leaf <- LL
     res$alt_matrices <- alt_mats
     res$alt_consistency <- do.call(rbind, alt_cons)
+    rownames(res$alt_consistency) <- NULL
     res$global <- global
     res$ranking <- data.frame(alternative = names(global), score = global,
                               rank = rank(-global, ties.method = "min"),

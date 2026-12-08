@@ -22,8 +22,16 @@ mod_tism_ui <- function(id) {
         rhandsontable::rHandsontableOutput(ns("links"))),
       bslib::nav_panel("TISM digraph",
         uiOutput(ns("messages")),
-        checkboxInput(ns("show_names"), "Show factor names in the boxes", TRUE),
-        plotOutput(ns("digraph"), height = "640px", fill = FALSE), plot_download_ui(ns, "digraph"),
+        div(class = "d-flex gap-4",
+            radioButtons(ns("view"), NULL, c("Interactive" = "interactive", "Static (for papers)" = "static"), inline = TRUE),
+            checkboxInput(ns("show_names"), "Show factor names in the boxes", TRUE)),
+        conditionalPanel(sprintf("input['%s'] == 'interactive'", ns("view")),
+          p(class = "small text-muted", "Hover over a link number to read its interpretation. Orange links are significant transitive links. Scroll to zoom, drag to pan."),
+          plotly::plotlyOutput(ns("digraph_i"), height = "640px", fill = FALSE)),
+        conditionalPanel(sprintf("input['%s'] == 'static'", ns("view")),
+          plotOutput(ns("digraph"), height = "640px", fill = FALSE)),
+        p(class = "small text-muted mt-2 mb-0", "Downloads use the static, publication-ready version."),
+        plot_download_ui(ns, "digraph"),
         h6(class = "mt-3", "Link key"), DT::DTOutput(ns("key"), fill = FALSE),
         downloadButton(ns("xlsx"), "Download results (.xlsx)", class = "btn-sm btn-outline-secondary mt-2")),
       bslib::nav_panel("Interpretive matrix", DT::DTOutput(ns("imatrix"), fill = FALSE)),
@@ -107,6 +115,11 @@ mod_tism_server <- function(id, rv) {
                    numbered = TRUE, title = "TISM model")
     })
     output$digraph <- renderPlot(digraph(), res = 96)
+    output$digraph_i <- plotly::renderPlotly({
+      r <- rv$tism_res; req(r, rv$ism_res)
+      plotly_digraph(rv$ism_res$levels, r$edges, if (isTRUE(input$show_names)) rv$ism_res$names,
+                     rv$ism_res$power, title = "TISM model")
+    })
     plot_download_server(output, "digraph", digraph, "tism_digraph", 10, 8)
     output$key <- DT::renderDT({
       r <- rv$tism_res; req(r)
