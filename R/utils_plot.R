@@ -32,6 +32,37 @@ plot_fdelphi <- function(result, labels = NULL) {
     theme_mcdm()
 }
 
+#' Fuzzy Delphi scores across rounds
+#' @param compare Output of [fdelphi_rounds_compare()].
+#' @param labels Optional named vector of factor names.
+#' @param threshold Acceptance threshold to draw, or NULL.
+#' @export
+plot_fdelphi_rounds <- function(compare, labels = NULL, threshold = NULL) {
+  sc <- compare$scores
+  df <- data.frame(factor = rep(rownames(sc), ncol(sc)),
+                   round = factor(rep(colnames(sc), each = nrow(sc)), levels = colnames(sc)),
+                   score = as.vector(sc), stringsAsFactors = FALSE)
+  df <- df[!is.na(df$score), ]
+  last <- apply(compare$decisions, 1, function(d) utils::tail(stats::na.omit(d), 1))
+  df$decision <- factor(last[df$factor], levels = c("Accept", "Reject"))
+  end <- do.call(rbind, lapply(split(df, df$factor), function(d) d[which.max(as.integer(d$round)), ]))
+  end$label <- if (!is.null(labels)) paste0(end$factor, " ", labels[end$factor]) else end$factor
+  p <- ggplot2::ggplot(df, ggplot2::aes(x = round, y = score, group = factor, colour = decision)) +
+    ggplot2::geom_point(size = 2.2)
+  if (ncol(sc) > 1) p <- p + ggplot2::geom_line(linewidth = 0.8)
+  if (!is.null(threshold)) p <- p + ggplot2::geom_hline(yintercept = threshold, linetype = "dashed")
+  p + ggrepel::geom_text_repel(data = end, ggplot2::aes(label = label), hjust = 0, nudge_x = 0.15,
+                               direction = "y", size = 3.1, segment.colour = "#bbbbbb",
+                               show.legend = FALSE, min.segment.length = 0) +
+    ggplot2::scale_colour_manual(values = c(Accept = col_accept, Reject = col_reject),
+                                 name = "Latest decision", drop = FALSE) +
+    ggplot2::scale_x_discrete(expand = ggplot2::expansion(add = c(0.3, 1.6))) +
+    ggplot2::scale_y_continuous(limits = c(0, 1)) +
+    ggplot2::labs(x = NULL, y = "Defuzzified score", title = "Fuzzy Delphi scores by round",
+                  subtitle = if (!is.null(threshold)) sprintf("Threshold = %.2f", threshold)) +
+    theme_mcdm()
+}
+
 #' Bar chart of weights
 #' @param weights Named numeric vector.
 #' @param title Plot title.

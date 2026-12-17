@@ -1,7 +1,7 @@
 # Home, project and report -----------------------------------------------------------
 
 project_keys <- function() {
-  c("fd", "fd_res", "ahp_in", "ahp_res", "fahp_in", "fahp_res", "ism_in", "ism_res",
+  c("fd", "fd_res", "fd_rounds", "ahp_in", "ahp_res", "fahp_in", "fahp_res", "ism_in", "ism_res",
     "tism_links", "tism_res", "micmac_res", "shared_factors")
 }
 
@@ -94,6 +94,11 @@ all_result_tables <- function(rv) {
   out <- list()
   add <- function(prefix, tabs) for (n in names(tabs)) out[[paste0(prefix, "_", n)]] <<- tabs[[n]]
   if (!is.null(rv$fd_res)) add("FD", list(results = rv$fd_res$table))
+  if (length(rv$fd_rounds)) {
+    cmp <- fdelphi_rounds_compare(rv$fd_rounds)
+    add("FD", list(rounds = cmp$summary, round_scores = rounds_tables(cmp, rv$fd_rounds)$scores,
+                   round_changes = cmp$changes))
+  }
   if (!is.null(rv$ahp_res)) add("AHP", results_tables_ahp(rv$ahp_res, FALSE))
   if (!is.null(rv$fahp_res)) add("FAHP", results_tables_ahp(rv$fahp_res, TRUE))
   if (!is.null(rv$ism_res)) add("ISM", results_tables_ism(rv$ism_res))

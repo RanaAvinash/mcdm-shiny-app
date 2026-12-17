@@ -192,4 +192,124 @@ fdelphi_sensitivity <- function(result, thresholds = seq(0.5, 0.8, by = 0.05)) {
   do.call(rbind, out)
 }
 
+# Multiple rounds --------------------------------------------------------------
+
+#' Store one Fuzzy Delphi round
+#'
+#' @param ratings Ratings used in the round (experts x factors).
+#' @param result Output of [fdelphi_run()] on those ratings.
+#' @param scale Scale used in the round.
+#' @param label Round label, such as "Round 1".
+#' @param factors Optional data frame with columns id and name.
+#' @return A list with label, ratings, scale, result and factors.
+#' @export
+fdelphi_round <- function(ratings, result, scale, label, factors = NULL) {
+  if (is.null(factors)) factors <- data.frame(id = colnames(ratings), name = "", stringsAsFactors = FALSE)
+  list(label = label, ratings = as.data.frame(ratings, stringsAsFactors = FALSE, check.names = FALSE),
+       scale = scale, result = result, factors = factors)
+}
+
+#' Compare Fuzzy Delphi rounds and check stability
+#'
+#' Factors are compared between each round and the round before it. A factor
+#' is stable in a round when its defuzzified score moved by at most
+#' `score_tol` and, among the experts who rated it in both rounds, the share
+#' who changed their rating is at most `change_tol`. The first round of a
+#' factor has no stability verdict.
+#'
+#' @param rounds List of rounds made with [fdelphi_round()], oldest first.
+#' @param score_tol Largest score change that still counts as stable.
+#' @param change_tol Largest share of experts changing their rating that
+#'   still counts as stable (15 percent is a common rule).
+#' @return A list with
+#'   `summary` (one row per round),
+#'   `scores` and `decisions` (factor x round, NA where a factor was not rated),
+#'   `changes` (one row per factor and round from round 2: score change,
+#'   share of experts changing, stable),
+#'   `latest` (the last round's row for each factor rated in it) and
+#'   `stable_all` (TRUE when every factor in the last round is stable).
+#' @export
+fdelphi_rounds_compare <- function(rounds, score_tol = 0.1, change_tol = 0.15) {
+  if (!length(rounds)) stop("No rounds to compare.", call. = FALSE)
+  labs <- vapply(rounds, `[[`, "", "label")
+  if (any(duplicated(labs))) stop("Round labels must all be different.", call. = FALSE)
+  ids <- unique(unlist(lapply(rounds, function(r) r$result$table$factor)))
+  scores <- matrix(NA_real_, length(ids), length(rounds), dimnames = list(ids, labs))
+  decisions <- matrix(NA_character_, length(ids), length(rounds), dimnames = list(ids, labs))
+  for (k in seq_along(rounds)) {
+    tb <- rounds[[k]]$result$table
+    scores[tb$factor, k] <- tb$score
+    decisions[tb$factor, k] <- tb$decision
+  }
+  summary <- data.frame(
+    round = labs,
+    experts = vapply(rounds, function(r) r$result$settings$n_experts, 0),
+    factors = vapply(rounds, function(r) r$result$settings$n_factors, 0),
+    accepted = vapply(rounds, function(r) sum(r$result$table$decision == "Accept"), 0),
+    consensus = vapply(rounds, function(r) sum(r$result$table$consensus), 0),
+    threshold = vapply(rounds, function(r) r$result$settings$threshold, 0),
+    stringsAsFactors = FALSE)
+
+  changes <- list()
+  for (k in seq_along(rounds)[-1]) {
+    a <- rounds[[k - 1]]; b <- rounds[[k]]
+    ia <- fdelphi_index(a$ratings, a$scale); ib <- fdelphi_index(b$ratings, b$scale)
+    for (f in b$result$table$factor) {
+      if (is.na(scores[f, k - 1])) next
+      ex <- intersect(rownames(ia), rownames(ib))
+      ex <- ex[!is.na(ia[ex, f]) & !is.na(ib[ex, f])]
+      # compare TFNs, so a changed scale still compares like for like
+      tfn <- function(sc, i) cbind(sc$l[i], sc$m[i], sc$u[i])
+      share <- if (length(ex)) {
+        mean(rowSums(abs(tfn(a$scale, ia[ex, f]) - tfn(b$scale, ib[ex, f]))) > 1e-9)
+      } else NA_real_
+      d <- scores[f, k] - scores[f, k - 1]
+      changes[[length(changes) + 1]] <- data.frame(
+        factor = f, round = labs[k], score_change = d, experts_compared = length(ex),
+        pct_changed = share,
+        stable = abs(d) <= score_tol + 1e-12 && (is.na(share) || share <= change_tol + 1e-12),
+        decision_changed = decisions[f, k] != decisions[f, k - 1],
+        stringsAsFactors = FALSE)
+    }
+  }
+  changes <- if (length(changes)) do.call(rbind, changes) else
+    data.frame(factor = character(), round = character(), score_change = numeric(),
+               experts_compared = integer(), pct_changed = numeric(), stable = logical(),
+               decision_changed = logical(), stringsAsFactors = FALSE)
+
+  last <- rounds[[length(rounds)]]
+  lt <- last$result$table[, c("factor", "score", "consensus", "decision")]
+  ch <- changes[changes$round == labs[length(labs)], , drop = FALSE]
+  lt$rounds_rated <- rowSums(!is.na(scores[lt$factor, , drop = FALSE]))
+  lt$score_change <- ch$score_change[match(lt$factor, ch$factor)]
+  lt$pct_changed <- ch$pct_changed[match(lt$factor, ch$factor)]
+  lt$stable <- ch$stable[match(lt$factor, ch$factor)]
+  rownames(lt) <- NULL
+  list(summary = summary, scores = scores, decisions = decisions, changes = changes,
+       latest = lt, stable_all = length(rounds) > 1 && all(lt$stable %in% TRUE),
+       settings = list(score_tol = score_tol, change_tol = change_tol))
+}
+
+#' Factors to carry into the next Fuzzy Delphi round
+#'
+#' @param result Output of [fdelphi_run()] for the current round.
+#' @param which "all" (every factor), "accepted", "no_consensus" (factors
+#'   whose experts have not yet agreed) or "not_stable" (needs `compare`).
+#' @param compare Output of [fdelphi_rounds_compare()], for "not_stable".
+#' @return Character vector of factor ids.
+#' @export
+fdelphi_next_factors <- function(result, which = c("all", "accepted", "no_consensus", "not_stable"),
+                                 compare = NULL) {
+  which <- match.arg(which)
+  tb <- result$table
+  switch(which,
+    all = tb$factor,
+    accepted = tb$factor[tb$decision == "Accept"],
+    no_consensus = tb$factor[!tb$consensus],
+    not_stable = {
+      if (is.null(compare)) tb$factor
+      else compare$latest$factor[!(compare$latest$stable %in% TRUE)]
+    })
+}
+
 `%||%` <- function(a, b) if (is.null(a)) b else a

@@ -29,6 +29,33 @@ example_fdelphi <- function() {
        ratings = as.data.frame(ratings))
 }
 
+#' Example three-round Fuzzy Delphi study
+#'
+#' [example_fdelphi()] is round 1. In round 2 the same 8 experts rate the
+#' same 10 factors again after seeing the group feedback, and most ratings
+#' move towards the group view. In round 3 only one rating changes, so the
+#' panel is stable. Illustrative only.
+#' @return list(factors, experts, ratings = list of 3 rating data frames).
+#' @export
+example_fdelphi_rounds <- function() {
+  ex <- example_fdelphi()
+  r2 <- rbind(
+    E1 = c(5, 5, 4, 4, 4, 5, 4, 2, 3, 2),
+    E2 = c(5, 4, 4, 4, 4, 5, 4, 2, 3, 2),
+    E3 = c(5, 5, 4, 4, 4, 5, 4, 2, 3, 2),
+    E4 = c(5, 4, 4, 4, 4, 5, 4, 2, 3, 3),
+    E5 = c(5, 5, 4, 4, 4, 5, 4, 3, 2, 2),
+    E6 = c(5, 5, 4, 4, 4, 4, 4, 2, 3, 2),
+    E7 = c(4, 4, 4, 4, 3, 5, 4, 2, 3, 2),
+    E8 = c(5, 5, 4, 4, 4, 5, 4, 2, 3, 2))
+  colnames(r2) <- ex$factors$id
+  r3 <- r2
+  r3["E7", "F1"] <- 5
+  ex$ratings <- list(`Round 1` = ex$ratings, `Round 2` = as.data.frame(r2),
+                     `Round 3` = as.data.frame(r3))
+  ex
+}
+
 #' Example AHP study (4 criteria, 2 sub-criteria, 3 alternatives, 3 experts)
 #' @export
 example_ahp <- function() {

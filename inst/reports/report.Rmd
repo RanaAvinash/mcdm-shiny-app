@@ -38,6 +38,21 @@ cat("\n\n")
 print(plot_fdelphi(r, r$names))
 ```
 
+```{r fdrounds, results = "asis", eval = length(s$fd_rounds) > 1}
+cmp <- fdelphi_rounds_compare(s$fd_rounds)
+fr <- do.call(rbind, lapply(s$fd_rounds, `[[`, "factors")); fr <- fr[!duplicated(fr$id), ]
+rn <- stats::setNames(fr$name, fr$id)
+cat(if (is.null(s$fd_res)) "\n\n# Fuzzy Delphi rounds\n\n" else "\n\n## Delphi rounds\n\n")
+cat(sprintf("%d rounds were run. A factor is stable when its score moved by at most %.2f from the round before and at most %.0f%% of experts changed their rating. %s\n\n",
+            nrow(cmp$summary), cmp$settings$score_tol, 100 * cmp$settings$change_tol,
+            if (cmp$stable_all) "**Every factor in the last round is stable.**" else
+              sprintf("**%d of %d factors in the last round are stable.**", sum(cmp$latest$stable %in% TRUE), nrow(cmp$latest))))
+print(tbl(cmp$summary)); cat("\n\n")
+lt <- cmp$latest; lt$name <- unname(rn[lt$factor]); lt <- lt[, c("factor", "name", setdiff(names(lt), c("factor", "name")))]
+print(tbl(lt)); cat("\n\n")
+print(plot_fdelphi_rounds(cmp, rn, utils::tail(cmp$summary$threshold, 1)))
+```
+
 ```{r ahp, results = "asis", eval = !is.null(s$ahp_res)}
 r <- s$ahp_res
 cat("\n\n# AHP\n\n")
