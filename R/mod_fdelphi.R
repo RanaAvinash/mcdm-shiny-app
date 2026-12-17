@@ -26,7 +26,11 @@ mod_fdelphi_ui <- function(id) {
       div(class = "d-flex gap-2",
           numericInput(ns("d_threshold"), "Consensus d <=", 0.2, 0.05, 1, 0.05, width = "50%"),
           numericInput(ns("pct_threshold"), "Experts agreeing >=", 0.75, 0.5, 1, 0.05, width = "50%")),
-      actionButton(ns("run"), "Run Fuzzy Delphi", class = "btn-primary w-100")
+      actionButton(ns("run"), "Run Fuzzy Delphi", class = "btn-primary w-100"),
+      hr(),
+      h5("Rounds"),
+      uiOutput(ns("round_status")),
+      actionButton(ns("save_round"), "Save this run as a round", class = "btn-sm btn-outline-primary w-100")
     ),
     bslib::navset_card_tab(
       id = ns("tabs"),
@@ -46,6 +50,15 @@ mod_fdelphi_ui <- function(id) {
                          class = "btn-sm btn-outline-primary"))),
       bslib::nav_panel("Chart",
         plotOutput(ns("plot"), height = "520px", fill = FALSE), plot_download_ui(ns, "plot")),
+      bslib::nav_panel("Rounds",
+        div(class = "d-flex gap-2 flex-wrap align-items-end mb-2",
+            numericInput(ns("score_tol"), "Stable if score moves by at most", 0.1, 0, 1, 0.01, width = "220px"),
+            numericInput(ns("change_tol"), "and the share of experts changing is at most", 0.15, 0, 1, 0.05,
+                         width = "300px"),
+            actionButton(ns("example_rounds"), "Load 3-round example", class = "btn-sm btn-outline-primary mb-3"),
+            actionButton(ns("drop_round"), "Delete last round", class = "btn-sm btn-outline-danger mb-3")),
+        uiOutput(ns("rounds_status")),
+        uiOutput(ns("rounds_body"))),
       bslib::nav_panel("Sensitivity",
         p(class = "small text-muted", "Decision for each factor as the threshold changes."),
         DT::DTOutput(ns("sens"), fill = FALSE)),
@@ -59,7 +72,14 @@ mod_fdelphi_ui <- function(id) {
              S = (l + m + u) / 3, and accepted when S is at least the threshold."),
           p("Consensus: for each expert, d = sqrt(((l - l_avg)^2 + (m - m_avg)^2 + (u - u_avg)^2) / 3)
              against the average TFN. A factor reaches consensus when the share of experts with d <= 0.2
-             is at least 75% (Cheng and Lin, 2002)."))))
+             is at least 75% (Cheng and Lin, 2002)."),
+          p("Rounds: run a round, then click 'Save this run as a round'. On the Rounds tab, download the
+             next-round template, which shows each expert the group result and their own previous rating,
+             or start the next round straight in the grid. Each factor is compared with the round before.
+             It is stable when its defuzzified score moves by no more than the set amount (default 0.1) and
+             no more than the set share of experts change their rating (default 15%, a rule often traced
+             to Scheibe, Skutsch and Schofer, 1975). You can stop when every factor in the latest round is
+             stable. Both limits can be changed to match the method you follow."))))
   )
 }
 
@@ -157,6 +177,7 @@ mod_fdelphi_server <- function(id, rv) {
       rv$fd_res <- safely_run(fdelphi_run(
         rv$fd$ratings, scale(), input$aggregation, input$threshold,
         input$d_threshold, input$pct_threshold, input$require_consensus))
+      st$saved <- NULL
       if (!is.null(rv$fd_res)) {
         rv$fd_res$names <- name_map(rv$fd$factors)
         bslib::nav_select("tabs", "Results", session = session)
@@ -202,6 +223,160 @@ mod_fdelphi_server <- function(id, rv) {
                                 settings = data.frame(setting = names(res$settings),
                                                       value = vapply(res$settings, as.character, ""))), file)
       })
+    # rounds -------------------------------------------------------------------
+    rounds <- reactive(rv$fd_rounds %||% list())
+    next_label <- reactive(sprintf("Round %d", length(rounds()) + 1))
+    output$round_status <- renderUI({
+      n <- length(rounds())
+      p(class = "small text-muted mb-2",
+        if (n && !is.null(st$saved)) sprintf("%d round%s saved. The current run is saved as %s.",
+                                             n, if (n > 1) "s" else "", st$saved)
+        else if (n) sprintf("%d round%s saved. The grid is %s.", n, if (n > 1) "s" else "", next_label())
+        else "No rounds saved yet. Run the first round, then save it.")
+    })
+    observeEvent(input$save_round, {
+      res <- rv$fd_res
+      if (is.null(res)) { showNotification("Run Fuzzy Delphi first.", type = "warning"); return() }
+      if (!is.null(st$saved)) {
+        showNotification(sprintf("This run is already saved as %s.", st$saved), type = "warning"); return()
+      }
+      if (!identical(colnames(res$distances), names(rv$fd$ratings)) ||
+          !identical(rownames(res$distances), rownames(rv$fd$ratings))) {
+        showNotification("The grid changed since the last run. Run again before saving.", type = "warning")
+        return()
+      }
+      lab <- next_label()
+      rv$fd_rounds <- c(rounds(), list(fdelphi_round(rv$fd$ratings, res, scale(), lab, rv$fd$factors)))
+      st$saved <- lab
+      showNotification(sprintf("Saved as %s. See the Rounds tab.", lab), type = "message")
+    })
+    observeEvent(input$drop_round, {
+      n <- length(rounds()); req(n > 0)
+      rv$fd_rounds <- if (n > 1) rounds()[-n] else NULL
+      st$saved <- NULL
+      showNotification("Last round deleted.", type = "message")
+    })
+    observeEvent(input$example_rounds, {
+      ex <- example_fdelphi_rounds()
+      sc <- fdelphi_scale("5")
+      rv$fd_rounds <- lapply(names(ex$ratings), function(l)
+        fdelphi_round(ex$ratings[[l]], fdelphi_run(ex$ratings[[l]], sc), sc, l, ex$factors))
+      last <- ex$ratings[[length(ex$ratings)]]
+      rv$fd <- list(factors = ex$factors, experts = ex$experts, ratings = last, scale = NULL)
+      updateRadioButtons(session, "scale", selected = "5")
+      rv$fd_res <- fdelphi_run(last, sc)
+      rv$fd_res$names <- name_map(ex$factors)
+      st$saved <- names(ex$ratings)[length(ex$ratings)]
+      st$version <- st$version + 1
+    })
+    compare <- reactive({
+      req(length(rounds()) > 0)
+      safely_run(fdelphi_rounds_compare(rounds(), input$score_tol %||% 0.1, input$change_tol %||% 0.15))
+    })
+    round_names <- reactive({
+      f <- do.call(rbind, lapply(rounds(), `[[`, "factors"))
+      f <- f[!duplicated(f$id), ]
+      name_map(f)
+    })
+    output$rounds_status <- renderUI({
+      if (!length(rounds()))
+        return(p(class = "text-muted", "No rounds saved yet. Run a round and click 'Save this run as a round',
+                 or load the 3-round example."))
+      cmp <- compare(); req(cmp)
+      lt <- cmp$latest
+      n_st <- sum(lt$stable %in% TRUE)
+      if (length(rounds()) == 1)
+        div(class = "alert alert-secondary py-2", "One round saved. Stability is checked from round 2 onwards.")
+      else if (cmp$stable_all)
+        div(class = "alert alert-success py-2",
+            strong("Stable. "), sprintf("All %d factors in %s are stable, so you can stop here.",
+                                        nrow(lt), utils::tail(cmp$summary$round, 1)))
+      else
+        div(class = "alert alert-warning py-2",
+            strong("Not yet stable. "), sprintf("%d of %d factors in %s are stable. Consider another round.",
+                                                n_st, nrow(lt), utils::tail(cmp$summary$round, 1)))
+    })
+    output$rounds_body <- renderUI({
+      req(length(rounds()) > 0)
+      tagList(
+        h6("Rounds"), DT::DTOutput(ns("rounds_summary"), fill = FALSE),
+        h6(class = "mt-3", "Latest round against the one before"), DT::DTOutput(ns("rounds_latest"), fill = FALSE),
+        h6(class = "mt-3", "Score in each round"), DT::DTOutput(ns("rounds_scores"), fill = FALSE),
+        plotOutput(ns("rounds_plot"), height = "480px", fill = FALSE), plot_download_ui(ns, "rounds_plot"),
+        div(class = "d-flex gap-2 mt-2",
+            downloadButton(ns("rounds_xlsx"), "Download round comparison (.xlsx)",
+                           class = "btn-sm btn-outline-secondary")),
+        hr(),
+        h6("Next round"),
+        p(class = "small text-muted", sprintf("Builds on %s.", utils::tail(vapply(rounds(), `[[`, "", "label"), 1))),
+        div(class = "d-flex gap-3 flex-wrap align-items-end",
+            selectInput(ns("carry"), "Factors to rate again",
+                        c("All factors" = "all", "Accepted factors" = "accepted",
+                          "Factors without consensus" = "no_consensus",
+                          "Factors not yet stable" = "not_stable"), width = "240px"),
+            checkboxInput(ns("prefill"), "Start the template with each expert's previous rating", FALSE)),
+        div(class = "d-flex gap-2",
+            downloadButton(ns("next_template"), "Next-round template (.xlsx)", class = "btn-sm btn-outline-secondary"),
+            actionButton(ns("next_grid"), "Start next round in the grid", class = "btn-sm btn-outline-primary")))
+    })
+    output$rounds_summary <- DT::renderDT({ cmp <- compare(); req(cmp); dt_table(cmp$summary) })
+    output$rounds_latest <- DT::renderDT({
+      cmp <- compare(); req(cmp)
+      lt <- cmp$latest
+      lt <- cbind(factor = lt$factor, name = unname(round_names()[lt$factor]), lt[, -1])
+      lt$stable <- ifelse(is.na(lt$stable), "first round", ifelse(lt$stable, "Yes", "No"))
+      dt_table(lt) |>
+        DT::formatStyle("stable", color = DT::styleEqual(c("Yes", "No"), c(col_accept, "#c0392b")),
+                        fontWeight = "bold") |>
+        DT::formatPercentage("pct_changed", 0)
+    })
+    output$rounds_scores <- DT::renderDT({
+      cmp <- compare(); req(cmp)
+      sc <- cmp$scores; d <- cmp$decisions
+      out <- data.frame(factor = rownames(sc), name = unname(round_names()[rownames(sc)]), stringsAsFactors = FALSE)
+      for (k in colnames(sc))
+        out[[k]] <- ifelse(is.na(sc[, k]), "-", sprintf("%.4f (%s)", sc[, k], d[, k]))
+      dt_table(out)
+    })
+    rounds_plot <- reactive({
+      cmp <- compare(); req(cmp)
+      plot_fdelphi_rounds(cmp, round_names(), utils::tail(cmp$summary$threshold, 1))
+    })
+    output$rounds_plot <- renderPlot(rounds_plot(), res = 96)
+    plot_download_server(output, "rounds_plot", rounds_plot, "fuzzy_delphi_rounds")
+    output$rounds_xlsx <- downloadHandler(
+      filename = function() "fuzzy_delphi_rounds.xlsx",
+      content = function(file) {
+        cmp <- compare(); req(cmp)
+        write_results_xlsx(rounds_tables(cmp, rounds()), file)
+      })
+    carry_ids <- reactive({
+      last <- rounds()[[length(rounds())]]
+      fdelphi_next_factors(last$result, input$carry %||% "all", compare())
+    })
+    output$next_template <- downloadHandler(
+      filename = function() sprintf("fuzzy_delphi_%s_template.xlsx", gsub(" ", "", tolower(next_label()))),
+      content = function(file) {
+        ids <- carry_ids()
+        if (!length(ids)) { showNotification("No factors match that choice.", type = "warning"); req(FALSE) }
+        write_template_fdelphi_round(file, rounds()[[length(rounds())]], ids, next_label(), isTRUE(input$prefill))
+      })
+    observeEvent(input$next_grid, {
+      ids <- carry_ids()
+      if (!length(ids)) { showNotification("No factors match that choice.", type = "warning"); return() }
+      last <- rounds()[[length(rounds())]]
+      f <- last$factors[match(ids, last$factors$id), c("id", "name")]; f$id <- ids
+      ex <- rownames(last$ratings)
+      r <- if (isTRUE(input$prefill)) last$ratings[, ids, drop = FALSE] else
+        as.data.frame(matrix("", length(ex), length(ids), dimnames = list(ex, ids)), stringsAsFactors = FALSE)
+      rv$fd <- list(factors = f, experts = default_ids("E", length(ex)), ratings = r, scale = last$scale)
+      rv$fd_res <- NULL
+      st$saved <- NULL
+      st$version <- st$version + 1
+      bslib::nav_select("tabs", "Input", session = session)
+      showNotification(sprintf("%s set up with %d factors. Enter the ratings, then run and save.",
+                               next_label(), length(ids)), type = "message", duration = 8)
+    })
     observeEvent(input$push, {
       res <- rv$fd_res; req(res)
       acc <- res$table$factor[res$table$decision == "Accept"]

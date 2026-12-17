@@ -115,6 +115,82 @@ read_fdelphi <- function(path) {
   list(factors = factors, ratings = r, scale = scale)
 }
 
+#' Write a next-round Fuzzy Delphi template with group feedback
+#'
+#' The workbook has the same 'ratings' sheet as [write_template_fdelphi()],
+#' so it is read back with [read_fdelphi()]. It adds a 'feedback' sheet with
+#' the group result of the last round and a 'previous_ratings' sheet with
+#' each expert's own earlier rating, for the experts to see before they rate
+#' again.
+#'
+#' @param path Output .xlsx path.
+#' @param round The last round, made with [fdelphi_round()].
+#' @param factor_ids Factors to rate in the next round.
+#' @param next_label Label of the next round, such as "Round 2".
+#' @param prefill If TRUE, the ratings sheet starts with each expert's
+#'   previous rating instead of blank cells.
+#' @export
+write_template_fdelphi_round <- function(path, round, factor_ids, next_label = "Next round",
+                                         prefill = FALSE) {
+  if (!length(factor_ids)) stop("No factors to carry into the next round.", call. = FALSE)
+  res <- round$result
+  fac <- round$factors
+  fac <- fac[match(factor_ids, fac$id), c("id", "name")]
+  fac$id <- factor_ids; fac$name[is.na(fac$name)] <- ""
+  experts <- rownames(round$ratings)
+  wb <- openxlsx::createWorkbook()
+  add_instructions(wb, c(
+    sprintf("Fuzzy Delphi template for %s.", next_label),
+    sprintf("The 'feedback' sheet shows the group result of %s; 'previous_ratings' shows each expert's own earlier rating.", round$label),
+    "Send each expert the feedback and their own row of 'previous_ratings', and ask them to rate again.",
+    "In 'ratings', give one row per expert and one column per factor id.",
+    "Enter a scale code (1, 2, ...) or the exact label from the 'scale' sheet. Keep the scale unchanged between rounds."))
+  add_table_sheet(wb, "factors", fac)
+  add_table_sheet(wb, "experts", data.frame(id = experts, name = "", stringsAsFactors = FALSE))
+  add_table_sheet(wb, "scale", round$scale)
+  tb <- res$table[match(factor_ids, res$table$factor), ]
+  fb <- data.frame(factor = factor_ids, name = fac$name,
+                   group_l = round(tb$l, 4), group_m = round(tb$m, 4), group_u = round(tb$u, 4),
+                   score = round(tb$score, 4), threshold = res$settings$threshold,
+                   decision = tb$decision, experts_agreeing = sprintf("%.0f%%", 100 * tb$pct_agree),
+                   stringsAsFactors = FALSE)
+  names(fb)[names(fb) == "decision"] <- paste("decision in", round$label)
+  add_table_sheet(wb, "feedback", fb)
+  prev <- as.matrix(round$ratings)[, factor_ids, drop = FALSE]
+  prev_df <- data.frame(expert = experts, prev, stringsAsFactors = FALSE, check.names = FALSE)
+  add_table_sheet(wb, "previous_ratings", prev_df)
+  ratings <- data.frame(expert = experts,
+                        if (prefill) prev else matrix("", length(experts), length(factor_ids)),
+                        stringsAsFactors = FALSE, check.names = FALSE)
+  names(ratings) <- c("expert", factor_ids)
+  add_table_sheet(wb, "ratings", ratings)
+  openxlsx::addStyle(wb, "ratings", input_style(), rows = 1 + seq_along(experts),
+                     cols = 1 + seq_along(factor_ids), gridExpand = TRUE)
+  openxlsx::saveWorkbook(wb, path, overwrite = TRUE)
+  invisible(path)
+}
+
+#' Fuzzy Delphi round comparison as a list of tables
+#' @param compare Output of [fdelphi_rounds_compare()].
+#' @param rounds The rounds that were compared.
+#' @keywords internal
+rounds_tables <- function(compare, rounds) {
+  sc <- data.frame(factor = rownames(compare$scores), compare$scores, check.names = FALSE,
+                   stringsAsFactors = FALSE)
+  dc <- data.frame(factor = rownames(compare$decisions), compare$decisions, check.names = FALSE,
+                   stringsAsFactors = FALSE)
+  out <- list(rounds = compare$summary, latest = compare$latest, scores = sc, decisions = dc,
+              changes = compare$changes,
+              stability_rule = data.frame(setting = c("score_tol", "change_tol"),
+                                          value = c(compare$settings$score_tol, compare$settings$change_tol)))
+  for (r in rounds) {
+    nm <- substr(gsub("[^A-Za-z0-9]", "", r$label), 1, 20)
+    out[[paste0("ratings_", nm)]] <- data.frame(expert = rownames(r$ratings), r$ratings,
+                                                check.names = FALSE, stringsAsFactors = FALSE)
+  }
+  out
+}
+
 # AHP / Fuzzy AHP ----------------------------------------------------------------
 
 #' Leaves of an AHP hierarchy
